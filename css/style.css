@@ -2172,6 +2172,103 @@ dialog.dnp-dialog[open] { display: flex; }
 :root[data-theme='dark'] .btn.primary,
 .dark .btn.primary { color: #000000; font-weight: 700; }
 
+.lanc-add-tipo-btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.lanc-novo-tipo-box {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  box-sizing: border-box;
+}
+.lanc-novo-tipo-box[hidden] { display: none; }
+
+.lanc-novo-tipo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lanc-novo-tipo-head span {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.lanc-novo-tipo-head .icon {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  font-size: 1.1rem;
+}
+
+.lanc-novo-tipo-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.lanc-novo-tipo-row input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.lanc-novo-tipo-row input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
+.lanc-novo-tipo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .lanc-novo-tipo-row {
+    grid-template-columns: 1fr;
+  }
+  .lanc-novo-tipo-row .seg {
+    display: flex;
+    width: 100%;
+  }
+  .lanc-novo-tipo-row .seg button {
+    flex: 1;
+  }
+}
+
+:root:not([data-theme='light']) .lanc-novo-tipo-box,
+.dark .lanc-novo-tipo-box {
+  background: #0a0a0a;
+  border-color: #242424;
+}
+:root:not([data-theme='light']) .lanc-novo-tipo-row input,
+.dark .lanc-novo-tipo-row input {
+  background: #0d0d0d;
+  border-color: #242424;
+  color: #f5f5f5;
+}
+:root:not([data-theme='light']) .lanc-novo-tipo-row input:focus,
+.dark .lanc-novo-tipo-row input:focus {
+  background: #141414;
+  border-color: var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

@@ -18,6 +18,7 @@
     aplicacoes: 'porcos_aplicacoes',
     abates: 'porcos_abates',
     lancamentos: 'porcos_lancamentos',
+    lancamento_tipos: 'porcos_lancamento_tipos',
     racoes: 'porcos_racoes',
     documentos: 'porcos_documentos',
   };
@@ -37,7 +38,7 @@
       if (grupoId) query = query.eq('grupo_id', grupoId);
       const res = await query.order('id').range(from, from + PAGE - 1);
       if (res.error) {
-        if (res.error.code === '42P01' || /relation.*does not exist/i.test(res.error.message || '')) {
+        if (res.error.code === '42P01' || res.error.code === 'PGRST205' || /relation.*does not exist|could not find the table/i.test(res.error.message || '')) {
           console.warn(`Tabela ${table} não encontrada no banco. Execute o schema.sql atualizado.`);
           return [];
         }

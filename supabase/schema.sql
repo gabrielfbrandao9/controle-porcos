@@ -286,9 +286,20 @@ create table if not exists public.porcos_lancamentos (
   id uuid primary key default gen_random_uuid(),
   data date not null,
   tipo text not null check (tipo in ('despesa', 'receita')),
-  categoria text not null check (categoria in ('soro', 'racao', 'outras', 'venda')),
+  categoria text not null check (char_length(trim(categoria)) > 0),
   descricao text not null default '',
   valor numeric(12, 2) not null check (valor >= 0),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  atualizado_por uuid default auth.uid() references auth.users (id) on delete set null
+);
+
+-- Tipos/categorias personalizados de lançamento
+create table if not exists public.porcos_lancamento_tipos (
+  id uuid primary key default gen_random_uuid(),
+  chave text not null,
+  label text not null,
+  tipo text not null default 'despesa' check (tipo in ('despesa', 'receita')),
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
   atualizado_por uuid default auth.uid() references auth.users (id) on delete set null
@@ -330,6 +341,7 @@ alter table public.porcos_produtos add column if not exists grupo_id uuid refere
 alter table public.porcos_aplicacoes add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_abates add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_lancamentos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
+alter table public.porcos_lancamento_tipos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_racoes add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_documentos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 
@@ -342,6 +354,8 @@ alter table public.porcos_gestacoes add column if not exists aborto_data date;
 alter table public.porcos_gestacoes add column if not exists repeticao_cio boolean default false;
 alter table public.porcos_animais drop constraint if exists porcos_animais_categoria_check;
 alter table public.porcos_animais add constraint porcos_animais_categoria_check check (categoria in ('matriz', 'barrao', 'marra', 'cevado', 'porca', 'porco'));
+alter table public.porcos_lancamentos drop constraint if exists porcos_lancamentos_categoria_check;
+alter table public.porcos_lancamentos add constraint porcos_lancamentos_categoria_check check (char_length(trim(categoria)) > 0);
 
 -- Índices de grupo
 create index if not exists porcos_animais_grupo_idx on public.porcos_animais (grupo_id);
@@ -350,8 +364,19 @@ create index if not exists porcos_produtos_grupo_idx on public.porcos_produtos (
 create index if not exists porcos_aplicacoes_grupo_idx on public.porcos_aplicacoes (grupo_id);
 create index if not exists porcos_abates_grupo_idx on public.porcos_abates (grupo_id);
 create index if not exists porcos_lancamentos_grupo_idx on public.porcos_lancamentos (grupo_id);
+create index if not exists porcos_lancamento_tipos_grupo_idx on public.porcos_lancamento_tipos (grupo_id);
 create index if not exists porcos_racoes_grupo_idx on public.porcos_racoes (grupo_id);
 create index if not exists porcos_documentos_grupo_idx on public.porcos_documentos (grupo_id);
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'porcos_lancamento_tipos_grupo_chave_key') then
+    alter table public.porcos_lancamento_tipos add constraint porcos_lancamento_tipos_grupo_chave_key unique (grupo_id, chave);
+  end if;
+exception when others then
+  null;
+end;
+$$;
 
 -- Na tabela de produtos, o nome era único globalmente; agora é único por grupo
 do $$
@@ -395,6 +420,7 @@ begin
   update public.porcos_aplicacoes set grupo_id = v_grupo_padrao_id where grupo_id is null;
   update public.porcos_abates set grupo_id = v_grupo_padrao_id where grupo_id is null;
   update public.porcos_lancamentos set grupo_id = v_grupo_padrao_id where grupo_id is null;
+  update public.porcos_lancamento_tipos set grupo_id = v_grupo_padrao_id where grupo_id is null;
   update public.porcos_racoes set grupo_id = v_grupo_padrao_id where grupo_id is null;
   update public.porcos_documentos set grupo_id = v_grupo_padrao_id where grupo_id is null;
 end;
@@ -420,7 +446,7 @@ declare
   t text;
 begin
   foreach t in array array['porcos_animais', 'porcos_gestacoes', 'porcos_produtos', 'porcos_aplicacoes',
-                           'porcos_abates', 'porcos_lancamentos', 'porcos_racoes', 'porcos_documentos'] loop
+                           'porcos_abates', 'porcos_lancamentos', 'porcos_lancamento_tipos', 'porcos_racoes', 'porcos_documentos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

@@ -148,7 +148,7 @@
 
   // ---------- Estado ----------
 
-  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], racoes: [], documentos: [] });
+  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], lancamento_tipos: [], racoes: [], documentos: [] });
 
   let user = null;
   let papel = null;
@@ -429,12 +429,112 @@
     return order.filter((c) => n[c]).map((c) => `${n[c]} ${n[c] === 1 ? CATEGORIAS[c].toLowerCase() : CATEGORIAS_PLURAL[c]}`).join(' · ');
   }
 
+  function normalizarChaveTipo(label) {
+    return String(label || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || `tipo_${Date.now()}`;
+  }
+
+  const tiposLocaisKey = () => `porcos:lancamento_tipos:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
+
+  function lerTiposLocais() {
+    try {
+      const list = JSON.parse(localStorage.getItem(tiposLocaisKey()) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function gravarTiposLocais(list) {
+    try {
+      localStorage.setItem(tiposLocaisKey(), JSON.stringify(list || []));
+    } catch (e) { /* sem espaço */ }
+  }
+
+  function mesclarTiposLocais() {
+    if (!Array.isArray(db.lancamento_tipos)) db.lancamento_tipos = [];
+    const locais = lerTiposLocais();
+    const vistos = new Set(db.lancamento_tipos.map((t) => t.chave));
+    for (const t of locais) {
+      if (t && t.chave && !LANCAMENTOS[t.chave] && !vistos.has(t.chave)) {
+        db.lancamento_tipos.push(t);
+        vistos.add(t.chave);
+      }
+    }
+    gravarTiposLocais(db.lancamento_tipos);
+  }
+
+  function mapaLancamentos() {
+    const mapa = { ...LANCAMENTOS };
+    (db.lancamento_tipos || []).forEach((t) => {
+      if (!t || !t.chave) return;
+      mapa[t.chave] = {
+        tipo: t.tipo === 'receita' ? 'receita' : 'despesa',
+        label: t.label || t.chave,
+        custom: true,
+      };
+    });
+    (db.lancamentos || []).forEach((l) => {
+      if (!l || !l.categoria || mapa[l.categoria]) return;
+      mapa[l.categoria] = {
+        tipo: l.tipo === 'receita' ? 'receita' : 'despesa',
+        label: l.categoria,
+        custom: true,
+      };
+    });
+    return mapa;
+  }
+
+  function infoLancamento(l) {
+    const mapa = mapaLancamentos();
+    const cat = l && l.categoria;
+    const rawDesc = (l && l.descricao) || '';
+    if (cat && mapa[cat] && cat !== 'outras' && cat !== 'venda') {
+      return { label: mapa[cat].label, tipo: mapa[cat].tipo, desc: rawDesc };
+    }
+    if ((cat === 'outras' || cat === 'venda') && rawDesc.startsWith('[')) {
+      const m = rawDesc.match(/^\[([^\]\r\n]{1,40})\]\s*(.*)$/);
+      if (m) {
+        return { label: m[1].trim(), tipo: (l && l.tipo) || (cat === 'venda' ? 'receita' : 'despesa'), desc: m[2] || '' };
+      }
+    }
+    return {
+      label: (cat && mapa[cat] && mapa[cat].label) || cat || '—',
+      tipo: (l && l.tipo) || (cat && mapa[cat] && mapa[cat].tipo) || 'despesa',
+      desc: rawDesc,
+    };
+  }
+
+  function opcoesTipoLancamento() {
+    const mapa = mapaLancamentos();
+    const padroes = Object.keys(LANCAMENTOS).map((k) => [k, LANCAMENTOS[k].label]);
+    const extras = Object.entries(mapa)
+      .filter(([k]) => !LANCAMENTOS[k])
+      .sort((a, b) => a[1].label.localeCompare(b[1].label, 'pt-BR'))
+      .map(([k, x]) => [k, `${x.label}${x.tipo === 'receita' ? ' (Receita)' : ''}`]);
+    return [...padroes, ...extras];
+  }
+
   function totaisFinancas(lancs) {
-    const t = { soro: 0, racao: 0, outras: 0, venda: 0 };
-    lancs.forEach((l) => { t[l.categoria] += Number(l.valor); });
-    const despesas = t.soro + t.racao + t.outras;
-    const saldo = t.venda - despesas;
-    return { ...t, despesas, receitas: t.venda, saldo, margem: despesas ? (saldo / despesas) * 100 : null };
+    const t = { soro: 0, racao: 0, outras: 0, venda: 0, despesas: 0, receitas: 0 };
+    lancs.forEach((l) => {
+      const val = Number(l.valor || 0);
+      const tipo = l.tipo || (l.categoria === 'venda' ? 'receita' : 'despesa');
+      if (tipo === 'receita') {
+        t.receitas += val;
+        t.venda += val;
+      } else {
+        t.despesas += val;
+        if (l.categoria === 'soro') t.soro += val;
+        else if (l.categoria === 'racao') t.racao += val;
+        else t.outras += val;
+      }
+    });
+    const saldo = t.receitas - t.despesas;
+    return { ...t, saldo, margem: t.despesas ? (saldo / t.despesas) * 100 : null };
   }
 
   function renderInicio() {
@@ -1301,7 +1401,10 @@
   const anoDe = (s) => String(s).slice(0, 4);
 
   function renderFinancas() {
-    const anos = [...new Set([...db.lancamentos.map((l) => anoDe(l.data)), ...db.abates.map((a) => anoDe(a.data))])].sort().reverse();
+    const anosLancamentos = [...new Set(
+      db.lancamentos.map((l) => anoDe(l.data)).filter((a) => /^\d{4}$/.test(a))
+    )].sort().reverse();
+    const anos = anosLancamentos.length ? anosLancamentos : [String(new Date().getFullYear())];
     const ano = anos.includes(filters.ano) ? filters.ano : 'todos';
     const noAno = (s) => ano === 'todos' || anoDe(s) === ano;
     const lancs = db.lancamentos.filter((l) => noAno(l.data));
@@ -1327,9 +1430,12 @@
     const lancHtml = lista.length
       ? `<div class="table-wrap"><table class="table">
           <thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th class="num">Valor</th></tr></thead>
-          <tbody>${mostra.map((l) => `<tr${canEdit() ? ` class="clickable" data-act="lancamento-edit" data-id="${l.id}"` : ''}>
-            <td>${esc(fmtDate(l.data))}</td><td>${esc(LANCAMENTOS[l.categoria].label)}</td><td>${esc(l.descricao || '—')}</td>
-            <td class="num ${l.tipo === 'receita' ? 'pos-text' : 'neg-text'}">${l.tipo === 'receita' ? '+' : '−'} ${esc(fmtMoney(l.valor))}</td></tr>`).join('')}</tbody>
+          <tbody>${mostra.map((l) => {
+            const info = infoLancamento(l);
+            return `<tr${canEdit() ? ` class="clickable" data-act="lancamento-edit" data-id="${l.id}"` : ''}>
+            <td>${esc(fmtDate(l.data))}</td><td>${esc(info.label)}</td><td>${esc(info.desc || '—')}</td>
+            <td class="num ${l.tipo === 'receita' ? 'pos-text' : 'neg-text'}">${l.tipo === 'receita' ? '+' : '−'} ${esc(fmtMoney(l.valor))}</td></tr>`;
+          }).join('')}</tbody>
         </table></div>
         ${lista.length > mostra.length ? `<button type="button" class="btn small ghost" data-act="lanc-todos">Mostrar todos (${lista.length})</button>` : ''}`
       : '<p class="muted">Nenhum lançamento.</p>';
@@ -1369,8 +1475,8 @@
         <button type="button" class="btn" data-act="abate-new">${ICON.plus} Abate</button>`))}
       <div class="chips">${chip('todos', 'Tudo')}${anos.map((a) => chip(a, a)).join('')}</div>
       <div class="stats">
-        ${stat('Despesas', fmtMoney(t.despesas), `Ração ${fmtMoney(t.racao)} · Soro ${fmtMoney(t.soro)}`)}
-        ${stat('Receitas', fmtMoney(t.receitas), 'Vendas', 'pos')}
+        ${stat('Despesas', fmtMoney(t.despesas), `Ração ${fmtMoney(t.racao)} · Soro ${fmtMoney(t.soro)}${t.outras > 0 ? ` · Outras ${fmtMoney(t.outras)}` : ''}`)}
+        ${stat('Receitas', fmtMoney(t.receitas), lancs.some((l) => l.tipo === 'receita' && l.categoria !== 'venda') ? 'Vendas e receitas' : 'Vendas', 'pos')}
         ${stat('Saldo', fmtMoney(t.saldo), t.margem != null ? `Margem de ${fmtPct(t.margem)}` : '', t.saldo < 0 ? 'neg' : 'pos')}
         ${stat('Carne abatida', fmtKg(carne), `${plural(abates.length, 'abate', 'abates')} · ${fmtKg(peso)} no total · ${fmtMoney(valorAbates)}`)}
       </div>
@@ -2488,6 +2594,7 @@
       lerFila();
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
+      mesclarTiposLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -2793,7 +2900,7 @@
         return r;
       } catch (err) {
         if (!semRede(err)) {
-          if (err && (err.code === '42P01' || /relation.*does not exist/i.test(err.message || ''))) {
+          if (err && (err.code === '42P01' || err.code === 'PGRST205' || /relation.*does not exist|could not find the table/i.test(err.message || ''))) {
             console.warn(`Tabela ${kind} ainda não criada no Supabase. Salvando localmente.`);
           } else if (err && /schema cache|could not find.*column/i.test(err.message || '')) {
             console.warn(`Coluna ausente no schema cache do Supabase. Salvando localmente.`);
@@ -3274,19 +3381,70 @@
     dlg.addEventListener('close', () => { form.onclick = null; }, { once: true });
   }
 
+  async function cadastrarTipoLancamento(label, tipo) {
+    const limpo = String(label || '').trim();
+    if (!limpo) throw new Error('Digite o nome do novo tipo.');
+    const mapa = mapaLancamentos();
+    const chaveBase = normalizarChaveTipo(limpo);
+    const existente = Object.entries(mapa).find(([k, x]) => (
+      k === chaveBase || x.label.trim().toLowerCase() === limpo.toLowerCase()
+    ));
+    if (existente) {
+      return { chave: existente[0], label: existente[1].label, tipo: existente[1].tipo, novo: false };
+    }
+    const row = { chave: chaveBase, label: limpo, tipo: tipo === 'receita' ? 'receita' : 'despesa' };
+    await save('lancamento_tipos', null, row);
+    mesclarTiposLocais();
+    return { ...row, novo: true };
+  }
+
   function formLancamento(l) {
+    const infoInicial = l ? infoLancamento(l) : null;
+    let tipoInicial = (l && l.categoria) || 'racao';
+    let descInicial = (l && l.descricao) || '';
+    if (infoInicial && l && (l.categoria === 'outras' || l.categoria === 'venda') && l.descricao && l.descricao.startsWith('[')) {
+      const m = Object.entries(mapaLancamentos()).find(([, x]) => x.label.toLowerCase() === infoInicial.label.toLowerCase());
+      if (m) {
+        tipoInicial = m[0];
+        descInicial = infoInicial.desc;
+      }
+    }
+
+    const opcoesComNovo = () => [...opcoesTipoLancamento(), ['__novo__', '+ Cadastrar novo tipo…']];
+
     openForm({
       title: l ? 'Lançamento' : 'Novo lançamento',
-      values: l || { data: hoje(), categoria: 'racao' },
+      values: l ? { ...l, categoria: tipoInicial, descricao: descInicial } : { data: hoje(), categoria: 'racao' },
       fields: [
-        { name: 'categoria', label: 'Tipo', type: 'select', half: true, options: Object.entries(LANCAMENTOS).map(([k, x]) => [k, x.label]) },
+        { name: 'categoria', label: 'Tipo', type: 'select', half: true, options: opcoesComNovo() },
         { name: 'data', label: 'Data', type: 'date', half: true, required: true },
         { name: 'valor', label: 'Valor', type: 'money', required: true },
         { name: 'descricao', label: 'Descrição', placeholder: 'Ex.: 3 sacos de milho' },
       ],
       onSave: async (v) => {
         if (!(v.valor > 0)) throw new Error('O valor precisa ser maior que zero.');
-        await save('lancamentos', l && l.id, { data: v.data, categoria: v.categoria, tipo: LANCAMENTOS[v.categoria].tipo, valor: v.valor, descricao: v.descricao });
+        let cat = v.categoria;
+        const box = $('#novoTipoBox', form);
+        const nomePendente = box && !box.hidden ? ($('[name="novo_tipo_nome"]', box).value || '').trim() : '';
+        if (cat === '__novo__' || nomePendente) {
+          if (!nomePendente) throw new Error('Escolha um tipo ou preencha o nome do novo tipo.');
+          const novo = await cadastrarTipoLancamento(nomePendente, tipoNovo);
+          cat = novo.chave;
+        }
+        const mapa = mapaLancamentos();
+        const item = mapa[cat] || { tipo: 'despesa', label: cat };
+        const payload = { data: v.data, categoria: cat, tipo: item.tipo, valor: v.valor, descricao: v.descricao };
+        try {
+          await save('lancamentos', l && l.id, payload);
+        } catch (err) {
+          if (err && (err.code === '23514' || /porcos_lancamentos_categoria_check/i.test(err.message || ''))) {
+            const fallbackCat = item.tipo === 'receita' ? 'venda' : 'outras';
+            const fallbackDesc = `[${item.label}]${v.descricao ? ` ${v.descricao}` : ''}`;
+            await save('lancamentos', l && l.id, { ...payload, categoria: fallbackCat, descricao: fallbackDesc });
+          } else {
+            throw err;
+          }
+        }
         return l ? 'Alterações salvas' : 'Lançamento salvo';
       },
       onDelete: l ? async () => {
@@ -3294,6 +3452,133 @@
         return 'Lançamento excluído';
       } : null,
     });
+
+    const catField = $('[data-field="categoria"]', form);
+    const selectEl = $('select[name="categoria"]', form);
+    let ultimoTipoValido = selectEl ? selectEl.value : tipoInicial;
+    let tipoNovo = 'despesa';
+
+    if (catField) {
+      catField.insertAdjacentHTML('beforeend',
+        `<button type="button" class="btn small ghost lanc-add-tipo-btn" data-add-tipo>${ICON.plus} Novo tipo</button>`);
+    }
+
+    const dataField = $('[data-field="data"]', form);
+    if (dataField) {
+      dataField.insertAdjacentHTML('afterend', `
+        <div class="lanc-novo-tipo-box" id="novoTipoBox" hidden>
+          <div class="lanc-novo-tipo-head">
+            <span>Novo tipo de lançamento</span>
+            <button type="button" class="icon" data-cancel-tipo aria-label="Fechar">×</button>
+          </div>
+          <div class="lanc-novo-tipo-row">
+            <input name="novo_tipo_nome" placeholder="Ex.: Energia, Medicamentos, Frete" autocomplete="off" aria-label="Nome do novo tipo">
+            <div class="seg" role="group" aria-label="Classificação do tipo">
+              <button type="button" class="on" data-novo-tipo-nat="despesa" aria-pressed="true">Despesa</button>
+              <button type="button" data-novo-tipo-nat="receita" aria-pressed="false">Receita</button>
+            </div>
+          </div>
+          <div class="lanc-novo-tipo-actions">
+            <button type="button" class="btn small ghost" data-cancel-tipo>Cancelar</button>
+            <button type="button" class="btn small primary" data-confirm-tipo>${ICON.ok} Adicionar tipo</button>
+          </div>
+        </div>
+      `);
+    }
+
+    const box = $('#novoTipoBox', form);
+    const nomeInput = box ? $('[name="novo_tipo_nome"]', box) : null;
+    const addBtn = $('[data-add-tipo]', form);
+
+    function atualizarOpcoesSelect(selectedKey) {
+      if (!selectEl) return;
+      selectEl.innerHTML = opcoesComNovo()
+        .map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`)
+        .join('');
+      selectEl.value = selectedKey;
+      ultimoTipoValido = selectedKey;
+    }
+
+    function abrirBoxNovoTipo() {
+      if (!box) return;
+      box.hidden = false;
+      if (addBtn) addBtn.hidden = true;
+      if (nomeInput) {
+        nomeInput.value = '';
+        nomeInput.focus();
+      }
+    }
+
+    function fecharBoxNovoTipo() {
+      if (!box) return;
+      box.hidden = true;
+      if (addBtn) addBtn.hidden = false;
+      if (selectEl && selectEl.value === '__novo__') selectEl.value = ultimoTipoValido;
+    }
+
+    async function confirmarNovoTipo() {
+      if (!nomeInput) return;
+      const btnConf = $('[data-confirm-tipo]', box);
+      if (btnConf) btnConf.disabled = true;
+      formError('');
+      try {
+        const res = await cadastrarTipoLancamento(nomeInput.value, tipoNovo);
+        atualizarOpcoesSelect(res.chave);
+        fecharBoxNovoTipo();
+        toast(res.novo ? `Tipo "${res.label}" adicionado` : `Tipo "${res.label}" selecionado`);
+        const valorInput = $('[name="valor"]', form);
+        if (valorInput && !valorInput.value) valorInput.focus();
+      } catch (err) {
+        formError(err.message || errMsg(err));
+      } finally {
+        if (btnConf) btnConf.disabled = false;
+      }
+    }
+
+    if (selectEl) {
+      selectEl.addEventListener('change', () => {
+        if (selectEl.value === '__novo__') {
+          abrirBoxNovoTipo();
+        } else {
+          ultimoTipoValido = selectEl.value;
+          if (box && !box.hidden) fecharBoxNovoTipo();
+        }
+      });
+    }
+
+    if (nomeInput) {
+      nomeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          confirmarNovoTipo();
+        }
+      });
+    }
+
+    form.onclick = (e) => {
+      if (e.target.closest('[data-add-tipo]')) {
+        abrirBoxNovoTipo();
+        return;
+      }
+      if (e.target.closest('[data-cancel-tipo]')) {
+        fecharBoxNovoTipo();
+        return;
+      }
+      if (e.target.closest('[data-confirm-tipo]')) {
+        confirmarNovoTipo();
+        return;
+      }
+      const natBtn = e.target.closest('[data-novo-tipo-nat]');
+      if (natBtn && box) {
+        tipoNovo = natBtn.dataset.novoTipoNat;
+        $$('[data-novo-tipo-nat]', box).forEach((b) => {
+          const on = b.dataset.novoTipoNat === tipoNovo;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+      }
+    };
+    dlg.addEventListener('close', () => { form.onclick = null; }, { once: true });
   }
 
   function formAbate(ab) {
@@ -3855,13 +4140,16 @@
       row.Observações = ab.obs || '';
       return row;
     });
-    const lancamentos = sortByDate(db.lancamentos).map((l) => ({
-      Data: xDate(l.data),
-      Tipo: l.tipo === 'receita' ? 'Receita' : 'Despesa',
-      Categoria: LANCAMENTOS[l.categoria].label,
-      Descrição: l.descricao || '',
-      Valor: Number(l.valor),
-    }));
+    const lancamentos = sortByDate(db.lancamentos).map((l) => {
+      const info = infoLancamento(l);
+      return {
+        Data: xDate(l.data),
+        Tipo: info.tipo === 'receita' ? 'Receita' : 'Despesa',
+        Categoria: info.label,
+        Descrição: info.desc,
+        Valor: Number(l.valor),
+      };
+    });
     const meses = new Map();
     db.lancamentos.forEach((l) => {
       const k = l.data.slice(0, 7);
@@ -4099,7 +4387,7 @@
     });
   }
 
-  const ORDEM_APAGAR = ['documentos', 'aplicacoes', 'abates', 'lancamentos', 'racoes', 'gestacoes', 'animais', 'produtos'];
+  const ORDEM_APAGAR = ['documentos', 'aplicacoes', 'abates', 'lancamentos', 'lancamento_tipos', 'racoes', 'gestacoes', 'animais', 'produtos'];
 
   // Substitui os dados atuais pelos da cópia. progresso(texto) mostra em que passo está.
   async function restaurarCopia({ dados, arquivos }, progresso) {
@@ -4121,7 +4409,7 @@
     progresso('Gravando gestações…');
     await Cloud.upsertMany('gestacoes', novos.gestacoes);
     await Cloud.upsertMany('animais', novos.animais);
-    for (const [kind, nome] of [['aplicacoes', 'aplicações'], ['abates', 'abates'], ['lancamentos', 'lançamentos'], ['racoes', 'ração'], ['documentos', 'Documentos (arquivos)']]) {
+    for (const [kind, nome] of [['aplicacoes', 'aplicações'], ['abates', 'abates'], ['lancamentos', 'lançamentos'], ['lancamento_tipos', 'tipos de lançamento'], ['racoes', 'ração'], ['documentos', 'Documentos (arquivos)']]) {
       progresso(`Gravando ${nome}…`);
       await Cloud.upsertMany(kind, novos[kind]);
     }
@@ -4146,7 +4434,7 @@
     const { dados, arquivos } = copia;
     const linhas = Object.entries(Cloud.TABLES).map(([kind, tabela]) => {
       const nCopia = Array.isArray(dados.tabelas[tabela]) ? dados.tabelas[tabela].length : 0;
-      const nomes = { animais: 'Animais', gestacoes: 'Gestações', produtos: 'Vacinas e remédios', aplicacoes: 'Aplicações', abates: 'Abates', lancamentos: 'Lançamentos', racoes: 'Fases de ração', documentos: 'Documentos' };
+      const nomes = { animais: 'Animais', gestacoes: 'Gestações', produtos: 'Vacinas e remédios', aplicacoes: 'Aplicações', abates: 'Abates', lancamentos: 'Lançamentos', lancamento_tipos: 'Tipos de lançamento', racoes: 'Fases de ração', documentos: 'Documentos' };
       return `<tr><th scope="row">${nomes[kind]}</th><td class="num">${db[kind].length}</td><td class="num"><strong>${nCopia}</strong></td></tr>`;
     }).join('');
     const quando = dados.exportado_em ? new Date(dados.exportado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?';
@@ -4612,6 +4900,7 @@
       lerFila();
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
+      mesclarTiposLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -4624,6 +4913,7 @@
       const c = readCache();
       if (c) {
         db = { ...emptyDb(), ...c.db };
+        mesclarTiposLocais();
         padronizarAnimais(db.animais);
         papel = c.papel;
         grupoAtivo = c.grupoAtivo || { id: 'cache', nome: 'Meu Grupo', papel };
@@ -4660,6 +4950,7 @@
 
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
+      mesclarTiposLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
