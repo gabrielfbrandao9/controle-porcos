@@ -8,7 +8,7 @@
  *
  * Ao mudar a lista de arquivos, aumente a versão para limpar o cache antigo.
  */
-const VERSION = 'v46';
+const VERSION = 'v47';
 const CACHE = `porcos-${VERSION}`;
 
 const APP_FILES = [
@@ -39,7 +39,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(APP_FILES.map((url) => new Request(url, { cache: 'reload' })));
-    await Promise.all(CDN_FILES.map((url) => cache.add(new Request(url, { mode: 'cors' })).catch(() => {})));
+    await Promise.all(CDN_FILES.map((url) => cache.add(new Request(url, { mode: 'cors' })).catch(() => { })));
     self.skipWaiting();
   })());
 });
