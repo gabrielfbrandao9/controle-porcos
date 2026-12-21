@@ -1554,7 +1554,9 @@
   }
 
   const tvCortesKey = () => `porcos:vendas_cortes:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
-  const tvPedidosKey = () => `porcos:vendas_pedidos:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
+  const tvPedidosBaseKey = () => `porcos:vendas_pedidos:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
+  const tvPedidosKey = (origem) => `porcos:vendas_pedidos_origem:${grupoAtivo ? grupoAtivo.id : 'padrao'}:${origem || 'geral'}`;
+  const tvOrigemKey = () => `porcos:vendas_origem:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
   const tvClientesKey = () => `porcos:vendas_clientes:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
 
   function carregarCortesVenda() {
@@ -1613,7 +1615,7 @@
     }
   }
 
-  function carregarPedidosVenda() {
+  function carregarPedidosVenda(origem) {
     const mapear = (arr) => arr.map((p) => {
       const itens = (p.itens && typeof p.itens === 'object') ? { ...p.itens } : {};
       const selecionados = Array.isArray(p.selecionados)
@@ -1633,17 +1635,24 @@
       };
     });
     try {
-      const raw = JSON.parse(localStorage.getItem(tvPedidosKey()) || 'null');
+      const raw = JSON.parse(localStorage.getItem(tvPedidosKey(origem)) || 'null');
       if (Array.isArray(raw)) return mapear(raw);
-      // Migração transparente caso existam pedidos salvos por data na versão anterior
-      const prefix = `${tvPedidosKey()}:`;
+      // Migração transparente da lista anterior sem origem específica
+      const legadoRaw = JSON.parse(localStorage.getItem(tvPedidosBaseKey()) || 'null');
+      if (Array.isArray(legadoRaw) && legadoRaw.length) {
+        const migrado = mapear(legadoRaw);
+        salvarPedidosVenda(origem, migrado);
+        localStorage.removeItem(tvPedidosBaseKey());
+        return migrado;
+      }
+      const prefix = `${tvPedidosBaseKey()}:`;
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.startsWith(prefix)) {
           const antigo = JSON.parse(localStorage.getItem(k) || 'null');
           if (Array.isArray(antigo) && antigo.length) {
             const migrado = mapear(antigo);
-            salvarPedidosVenda(migrado);
+            salvarPedidosVenda(origem, migrado);
             return migrado;
           }
         }
@@ -1652,9 +1661,9 @@
     return [];
   }
 
-  function salvarPedidosVenda(pedidos) {
+  function salvarPedidosVenda(origem, pedidos) {
     try {
-      localStorage.setItem(tvPedidosKey(), JSON.stringify(pedidos || []));
+      localStorage.setItem(tvPedidosKey(origem), JSON.stringify(pedidos || []));
     } catch (e) {}
   }
 
@@ -1694,13 +1703,51 @@
 
     const abatesOrdenados = sortByDate(db.abates || [], 'data', true);
     const abatePadrao = abatesOrdenados.find((a) => partesAbate(a).length > 0) || abatesOrdenados[0] || null;
+    const animaisPlantel = sortAnimais((db.animais || []).filter(noPlantel));
+
+    function opcoesOrigem() {
+      const opts = [];
+      abatesOrdenados.forEach((ab) => {
+        const a = ab.animal_id ? animal(ab.animal_id) : null;
+        const nomeAnim = a ? `${padronizarNomeAnimal(a.nome, a.categoria)}${CATEGORIAS[a.categoria] ? ` (${CATEGORIAS[a.categoria]})` : ''}` : 'Abate avulso';
+        opts.push({
+          key: `abate:${ab.id}`,
+          label: `Abate · ${nomeAnim}${ab.data ? ` · ${fmtDate(ab.data)}` : ''}`,
+          abate: ab,
+          animal: a,
+        });
+      });
+      animaisPlantel.forEach((a) => {
+        const nome = padronizarNomeAnimal(a.nome, a.categoria);
+        const cat = CATEGORIAS[a.categoria] || '';
+        opts.push({
+          key: `animal:${a.id}`,
+          label: `Animal · ${nome}${cat ? ` (${cat})` : ''}`,
+          abate: null,
+          animal: a,
+        });
+      });
+      opts.push({ key: 'geral', label: 'Geral (sem animal/abate vinculado)', abate: null, animal: null });
+      return opts;
+    }
+
+    const listaOrigens = opcoesOrigem();
+    let origemSalva = '';
+    try { origemSalva = localStorage.getItem(tvOrigemKey()) || ''; } catch (e) {}
+    let origemAtual = listaOrigens.some((o) => o.key === origemSalva)
+      ? origemSalva
+      : (abatePadrao ? `abate:${abatePadrao.id}` : (listaOrigens[0] ? listaOrigens[0].key : 'geral'));
 
     const tinhaCortesSalvos = !!localStorage.getItem(tvCortesKey());
     let cortes = carregarCortesVenda();
     let clientesSalvos = carregarClientesVenda();
-    let pedidos = carregarPedidosVenda();
+    let pedidos = carregarPedidosVenda(origemAtual);
     let orientEscolha = 'auto';
     let ultimoOrientAuto = 'portrait';
+
+    function obterOrigemInfo() {
+      return listaOrigens.find((o) => o.key === origemAtual) || { key: 'geral', label: 'Geral', abate: null, animal: null };
+    }
 
     function aplicarPrecosDeAbate(ab) {
       if (!ab) return;
@@ -1725,8 +1772,9 @@
       salvarCortesVenda(cortes);
     }
 
-    if (!tinhaCortesSalvos && abatePadrao) {
-      aplicarPrecosDeAbate(abatePadrao);
+    const origemInicialInfo = obterOrigemInfo();
+    if (!tinhaCortesSalvos && origemInicialInfo.abate) {
+      aplicarPrecosDeAbate(origemInicialInfo.abate);
     }
 
     const clienteJaSalvo = (nome) => {
@@ -1991,7 +2039,22 @@
         }).join('')
         : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
 
+      const origemInfo = obterOrigemInfo();
+      const resumoAbateOrigem = origemInfo.abate && partesAbate(origemInfo.abate).length
+        ? `<div class="tv-origem-resumo">${partesAbate(origemInfo.abate).map((i) => `${esc(normalizarNomeCorteVenda(i.parte))}${i.kg != null ? ` ${esc(fmtKg(i.kg))}` : ''}`).join(' · ')}</div>`
+        : '';
+
       body.innerHTML = `
+        <div class="tv-origem-box">
+          <label class="tv-field-inline">
+            <span>Animal / Abate de origem</span>
+            <select id="tvOrigemSel" aria-label="Animal ou abate de origem">
+              ${listaOrigens.map((o) => `<option value="${esc(o.key)}"${o.key === origemAtual ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>
+          ${resumoAbateOrigem}
+        </div>
+
         <details class="tv-cortes-details">
           <summary>
             <span>Clientes salvos</span>
@@ -2093,11 +2156,16 @@
         return `<td class="tv-num">${esc(fmtQtdTabela(soma))}</td>`;
       }).join('');
 
+      const origemInfo = obterOrigemInfo();
+      const origemSub = origemInfo.key !== 'geral'
+        ? `${origemInfo.animal ? `${padronizarNomeAnimal(origemInfo.animal.nome, origemInfo.animal.categoria)} · ` : ''}`
+        : '';
+
       const docHtml = `
         <div class="tv-doc ${orientEfetiva}">
           <header class="tv-doc-header">
             <h1>${esc(tituloDoc)}</h1>
-            <div class="tv-doc-sub">${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}</div>
+            <div class="tv-doc-sub">${esc(origemSub)}${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}</div>
           </header>
           <table class="tv-print-table">
             <thead>
@@ -2144,7 +2212,7 @@
         const p = pedidos.find((x) => x.id === t.dataset.tvCliente);
         if (p) {
           p.cliente = t.value;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           agendarAutoSaveCliente(p.id, t.value);
           const wrap = t.closest('.tv-combobox');
           if (wrap) {
@@ -2159,7 +2227,7 @@
         const p = pedidos.find((x) => x.id === t.dataset.tvObs);
         if (p) {
           p.obs = t.value;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           const card = t.closest('.tv-pedido-card');
           const obsBtn = card && $('[data-tv-act="toggle-obs"]', card);
           if (obsBtn) obsBtn.classList.toggle('filled', !!String(p.obs || '').trim());
@@ -2172,7 +2240,7 @@
         if (p) {
           if (!p.itens) p.itens = {};
           p.itens[corteId] = t.value;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           atualizarTotaisAoVivo();
         }
         return;
@@ -2253,6 +2321,15 @@
 
     body.onchange = (e) => {
       const t = e.target;
+      if (t.id === 'tvOrigemSel') {
+        origemAtual = t.value || 'geral';
+        try { localStorage.setItem(tvOrigemKey(), origemAtual); } catch (e) {}
+        const info = obterOrigemInfo();
+        if (info.abate) aplicarPrecosDeAbate(info.abate);
+        pedidos = carregarPedidosVenda(origemAtual);
+        renderModal();
+        return;
+      }
       if (t.dataset.tvAddCorte) {
         const pedId = t.dataset.tvAddCorte;
         const corteId = t.value;
@@ -2260,7 +2337,7 @@
         if (p && corteId) {
           if (!Array.isArray(p.selecionados)) p.selecionados = [];
           if (!p.selecionados.includes(corteId)) p.selecionados.push(corteId);
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
           if (box) box.innerHTML = renderPedidoCortesHtml(p);
           const selWrap = $(`[data-tv-ped-sel-wrap="${p.id}"]`, body);
@@ -2275,7 +2352,7 @@
         const p = pedidos.find((x) => x.id === t.dataset.tvSep);
         if (p) {
           p.sep = !!t.checked;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           const pill = t.closest('.tv-status-pill');
           if (pill) pill.classList.toggle('on', p.sep);
         }
@@ -2285,7 +2362,7 @@
         const p = pedidos.find((x) => x.id === t.dataset.tvPago);
         if (p) {
           p.pago = !!t.checked;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           const pill = t.closest('.tv-status-pill');
           if (pill) pill.classList.toggle('on', p.pago);
         }
@@ -2340,7 +2417,7 @@
             if (p) {
               p.cliente = nome;
               t.value = nome;
-              salvarPedidosVenda(pedidos);
+              salvarPedidosVenda(origemAtual, pedidos);
             }
             menu.hidden = true;
           }
@@ -2365,7 +2442,7 @@
         const p = pedidos.find((x) => x.id === inp.dataset.tvCliente);
         if (p) {
           p.cliente = nome;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
         }
       }
       if (menu) menu.hidden = true;
@@ -2433,14 +2510,14 @@
         const pedVazio = pedidos.find((p) => !String(p.cliente || '').trim());
         if (pedVazio) {
           pedVazio.cliente = nome;
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           renderModal();
           const selCorte = $(`[data-tv-add-corte="${pedVazio.id}"]`, body);
           if (selCorte) selCorte.focus();
         } else {
           const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           pedidos.push({ id: novoId, cliente: nome, obs: '', sep: false, pago: false, selecionados: [], itens: {} });
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           renderModal();
           const selCorte = $(`[data-tv-add-corte="${novoId}"]`, body);
           if (selCorte) selCorte.focus();
@@ -2452,7 +2529,7 @@
         if (p) {
           p.selecionados = (p.selecionados || []).filter((id) => id !== corteId);
           if (p.itens) delete p.itens[corteId];
-          salvarPedidosVenda(pedidos);
+          salvarPedidosVenda(origemAtual, pedidos);
           const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
           if (box) box.innerHTML = renderPedidoCortesHtml(p);
           const selWrap = $(`[data-tv-ped-sel-wrap="${p.id}"]`, body);
@@ -2474,7 +2551,7 @@
           if (p.itens) delete p.itens[cid];
         });
         salvarCortesVenda(cortes);
-        salvarPedidosVenda(pedidos);
+        salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
       } else if (act === 'reset-cortes') {
         cortes = CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
@@ -2484,13 +2561,13 @@
       } else if (act === 'add-pedido') {
         const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         pedidos.push({ id: novoId, cliente: '', obs: '', sep: false, pago: false, selecionados: [], itens: {} });
-        salvarPedidosVenda(pedidos);
+        salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
         const inp = $(`[data-tv-cliente="${novoId}"]`, body);
         if (inp) inp.focus();
       } else if (act === 'del-pedido') {
         pedidos = pedidos.filter((p) => p.id !== btn.dataset.id);
-        salvarPedidosVenda(pedidos);
+        salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
       } else if (act === 'gerar') {
         gerarDocumentoImpressao();

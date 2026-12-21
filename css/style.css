@@ -2332,6 +2332,20 @@ dialog.vendas-dialog[open] { display: flex; }
   box-sizing: border-box;
 }
 
+.tv-origem-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tv-origem-resumo {
+  font-size: 0.76rem;
+  color: var(--muted);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+}
+
 .tv-abate-info {
   display: flex;
   align-items: center;
