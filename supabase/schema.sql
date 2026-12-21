@@ -305,6 +305,15 @@ create table if not exists public.porcos_lancamento_tipos (
   atualizado_por uuid default auth.uid() references auth.users (id) on delete set null
 );
 
+-- Pedidos da Tabela de Vendas (por animal/abate de origem)
+create table if not exists public.porcos_vendas_pedidos (
+  id uuid primary key default gen_random_uuid(),
+  origem text not null,
+  pedidos jsonb not null default '[]'::jsonb check (jsonb_typeof(pedidos) = 'array'),
+  atualizado_em timestamptz not null default now(),
+  atualizado_por uuid default auth.uid() references auth.users (id) on delete set null
+);
+
 -- Fórmulas de ração
 create table if not exists public.porcos_racoes (
   id uuid primary key default gen_random_uuid(),
@@ -342,6 +351,7 @@ alter table public.porcos_aplicacoes add column if not exists grupo_id uuid refe
 alter table public.porcos_abates add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_lancamentos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_lancamento_tipos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
+alter table public.porcos_vendas_pedidos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_racoes add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 alter table public.porcos_documentos add column if not exists grupo_id uuid references public.porcos_grupos (id) on delete cascade;
 
@@ -365,6 +375,7 @@ create index if not exists porcos_aplicacoes_grupo_idx on public.porcos_aplicaco
 create index if not exists porcos_abates_grupo_idx on public.porcos_abates (grupo_id);
 create index if not exists porcos_lancamentos_grupo_idx on public.porcos_lancamentos (grupo_id);
 create index if not exists porcos_lancamento_tipos_grupo_idx on public.porcos_lancamento_tipos (grupo_id);
+create index if not exists porcos_vendas_pedidos_grupo_idx on public.porcos_vendas_pedidos (grupo_id);
 create index if not exists porcos_racoes_grupo_idx on public.porcos_racoes (grupo_id);
 create index if not exists porcos_documentos_grupo_idx on public.porcos_documentos (grupo_id);
 
@@ -372,6 +383,9 @@ do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'porcos_lancamento_tipos_grupo_chave_key') then
     alter table public.porcos_lancamento_tipos add constraint porcos_lancamento_tipos_grupo_chave_key unique (grupo_id, chave);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'porcos_vendas_pedidos_grupo_origem_key') then
+    alter table public.porcos_vendas_pedidos add constraint porcos_vendas_pedidos_grupo_origem_key unique (grupo_id, origem);
   end if;
 exception when others then
   null;
@@ -446,7 +460,7 @@ declare
   t text;
 begin
   foreach t in array array['porcos_animais', 'porcos_gestacoes', 'porcos_produtos', 'porcos_aplicacoes',
-                           'porcos_abates', 'porcos_lancamentos', 'porcos_lancamento_tipos', 'porcos_racoes', 'porcos_documentos'] loop
+                           'porcos_abates', 'porcos_lancamentos', 'porcos_lancamento_tipos', 'porcos_vendas_pedidos', 'porcos_racoes', 'porcos_documentos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);

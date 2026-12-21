@@ -19,6 +19,7 @@
     abates: 'porcos_abates',
     lancamentos: 'porcos_lancamentos',
     lancamento_tipos: 'porcos_lancamento_tipos',
+    vendas_pedidos: 'porcos_vendas_pedidos',
     racoes: 'porcos_racoes',
     documentos: 'porcos_documentos',
   };

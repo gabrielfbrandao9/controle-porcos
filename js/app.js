@@ -148,7 +148,7 @@
 
   // ---------- Estado ----------
 
-  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], lancamento_tipos: [], racoes: [], documentos: [] });
+  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], lancamento_tipos: [], vendas_pedidos: [], racoes: [], documentos: [] });
 
   let user = null;
   let papel = null;
@@ -1615,32 +1615,122 @@
     }
   }
 
-  function carregarPedidosVenda(origem) {
-    const mapear = (arr) => arr.map((p) => {
-      const itens = (p.itens && typeof p.itens === 'object') ? { ...p.itens } : {};
-      const selecionados = Array.isArray(p.selecionados)
+  function normalizarPedidosLista(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.map((p) => {
+      const itens = (p && p.itens && typeof p.itens === 'object') ? { ...p.itens } : {};
+      const selecionados = Array.isArray(p && p.selecionados)
         ? [...new Set(p.selecionados.map(String))]
         : Object.keys(itens).filter((k) => {
             const q = typeof itens[k] === 'number' ? itens[k] : parseNum(String(itens[k] || ''));
             return q != null && !Number.isNaN(q) && q > 0;
           });
       return {
-        id: p.id || `p_${Math.random().toString(36).slice(2, 9)}`,
-        cliente: String(p.cliente || ''),
-        obs: String(p.obs || ''),
-        sep: !!p.sep,
-        pago: !!p.pago,
+        id: (p && p.id) || `p_${Math.random().toString(36).slice(2, 9)}`,
+        cliente: String((p && p.cliente) || ''),
+        obs: String((p && p.obs) || ''),
+        sep: !!(p && p.sep),
+        pago: !!(p && p.pago),
         selecionados,
         itens,
       };
     });
+  }
+
+  function lerStoragePedidos(key) {
     try {
-      const raw = JSON.parse(localStorage.getItem(tvPedidosKey(origem)) || 'null');
-      if (Array.isArray(raw)) return mapear(raw);
+      const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+      if (Array.isArray(parsed)) return { updatedAt: 0, pedidos: normalizarPedidosLista(parsed) };
+      if (parsed && Array.isArray(parsed.pedidos)) {
+        return { updatedAt: Number(parsed.updatedAt || 0), pedidos: normalizarPedidosLista(parsed.pedidos) };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function mesclarVendasLocais() {
+    if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
+    const gid = grupoAtivo ? grupoAtivo.id : 'padrao';
+    const prefix = `porcos:vendas_pedidos_origem:${gid}:`;
+    const porOrigem = new Map();
+
+    db.vendas_pedidos.forEach((row) => {
+      if (!row || !row.origem) return;
+      const lista = normalizarPedidosLista(row.pedidos);
+      const ts = row.atualizado_em ? Date.parse(row.atualizado_em) || 0 : 0;
+      porOrigem.set(row.origem, { row, pedidos: lista, updatedAt: ts });
+    });
+
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const origem = k.slice(prefix.length);
+        const local = lerStoragePedidos(k);
+        if (!local) continue;
+        const remoto = porOrigem.get(origem);
+        if (!remoto) {
+          if (local.pedidos.length) {
+            porOrigem.set(origem, { row: null, pedidos: local.pedidos, updatedAt: local.updatedAt });
+          }
+        } else if (local.pedidos.length && (!remoto.pedidos.length || local.updatedAt > remoto.updatedAt)) {
+          porOrigem.set(origem, { row: remoto.row, pedidos: local.pedidos, updatedAt: local.updatedAt });
+        }
+      }
+    } catch (e) {}
+
+    for (const [origem, info] of porOrigem.entries()) {
+      try {
+        localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: info.updatedAt, pedidos: info.pedidos }));
+      } catch (e) {}
+      const existente = db.vendas_pedidos.find((r) => r.origem === origem);
+      if (existente) {
+        existente.pedidos = info.pedidos;
+      } else if (info.pedidos.length) {
+        db.vendas_pedidos.push({ id: null, origem, pedidos: info.pedidos, atualizado_em: new Date(info.updatedAt || Date.now()).toISOString() });
+      }
+    }
+  }
+
+  let syncVendasTimers = new Map();
+
+  async function sincronizarVendasNuvem(origem, pedidos) {
+    if (!grupoAtivo || !navigator.onLine) return;
+    if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
+    const lista = normalizarPedidosLista(pedidos);
+    const existente = db.vendas_pedidos.find((r) => r.origem === origem && r.id);
+    try {
+      if (existente && existente.id) {
+        const r = await Cloud.update('vendas_pedidos', existente.id, { pedidos: lista });
+        db.vendas_pedidos = db.vendas_pedidos.map((x) => (x.id === existente.id ? r : x));
+      } else if (lista.length) {
+        const [r] = await Cloud.insert('vendas_pedidos', [{ origem, pedidos: lista, grupo_id: grupoAtivo.id }], grupoAtivo.id);
+        const semId = db.vendas_pedidos.findIndex((x) => x.origem === origem);
+        if (semId >= 0) db.vendas_pedidos[semId] = r;
+        else db.vendas_pedidos.push(r);
+      }
+      saveCache();
+    } catch (err) {
+      // Silencioso caso a tabela ainda não tenha sido criada no Supabase ou falte rede
+    }
+  }
+
+  function carregarPedidosVenda(origem) {
+    const local = lerStoragePedidos(tvPedidosKey(origem));
+    const rowDb = (db.vendas_pedidos || []).find((r) => r && r.origem === origem);
+    const remoto = rowDb ? { updatedAt: rowDb.atualizado_em ? Date.parse(rowDb.atualizado_em) || 0 : 0, pedidos: normalizarPedidosLista(rowDb.pedidos) } : null;
+
+    if (remoto && remoto.pedidos.length && (!local || !local.pedidos.length || remoto.updatedAt > local.updatedAt)) {
+      return remoto.pedidos;
+    }
+    if (local && local.pedidos.length) return local.pedidos;
+    if (remoto) return remoto.pedidos;
+
+    try {
       // Migração transparente da lista anterior sem origem específica
       const legadoRaw = JSON.parse(localStorage.getItem(tvPedidosBaseKey()) || 'null');
       if (Array.isArray(legadoRaw) && legadoRaw.length) {
-        const migrado = mapear(legadoRaw);
+        const migrado = normalizarPedidosLista(legadoRaw);
         salvarPedidosVenda(origem, migrado);
         localStorage.removeItem(tvPedidosBaseKey());
         return migrado;
@@ -1651,7 +1741,7 @@
         if (k && k.startsWith(prefix)) {
           const antigo = JSON.parse(localStorage.getItem(k) || 'null');
           if (Array.isArray(antigo) && antigo.length) {
-            const migrado = mapear(antigo);
+            const migrado = normalizarPedidosLista(antigo);
             salvarPedidosVenda(origem, migrado);
             return migrado;
           }
@@ -1661,10 +1751,32 @@
     return [];
   }
 
-  function salvarPedidosVenda(origem, pedidos) {
+  function salvarPedidosVenda(origem, pedidos, imediatoNuvem = false) {
+    const lista = normalizarPedidosLista(pedidos);
+    const agora = Date.now();
     try {
-      localStorage.setItem(tvPedidosKey(origem), JSON.stringify(pedidos || []));
+      localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: agora, pedidos: lista }));
     } catch (e) {}
+
+    if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
+    const idx = db.vendas_pedidos.findIndex((r) => r && r.origem === origem);
+    if (idx >= 0) {
+      db.vendas_pedidos[idx] = { ...db.vendas_pedidos[idx], pedidos: lista, atualizado_em: new Date(agora).toISOString() };
+    } else {
+      db.vendas_pedidos.push({ id: null, origem, pedidos: lista, atualizado_em: new Date(agora).toISOString() });
+    }
+    saveCache();
+
+    if (syncVendasTimers.has(origem)) clearTimeout(syncVendasTimers.get(origem));
+    if (imediatoNuvem) {
+      syncVendasTimers.delete(origem);
+      sincronizarVendasNuvem(origem, lista);
+    } else {
+      syncVendasTimers.set(origem, setTimeout(() => {
+        syncVendasTimers.delete(origem);
+        sincronizarVendasNuvem(origem, lista);
+      }, 650));
+    }
   }
 
   function fmtPrecoTabela(n) {
@@ -2111,13 +2223,19 @@
       }
 
       pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
+      salvarPedidosVenda(origemAtual, pedidos, true);
 
       ultimoOrientAuto = 'landscape';
       const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
       aplicarPageOrientPrint(orientEfetiva);
 
-      const tituloDoc = 'CONTROLE DE PEDIDOS - VENDA DE CARNE DE PORCO';
+      const origemInfo = obterOrigemInfo();
+      const dataAbate = (origemInfo.abate && origemInfo.abate.data) || (origemInfo.animal && origemInfo.animal.saida_data) || null;
+      const tituloDoc = dataAbate
+        ? `CONTROLE DE PEDIDOS - VENDA DE CARNE DE PORCO (${fmtDate(dataAbate)})`
+        : 'CONTROLE DE PEDIDOS - VENDA DE CARNE DE PORCO';
       const thCortes = cortesVendidos.map((c) => `<th class="tv-num">${esc(c.nome)}<br><small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></th>`).join('');
+      const totalCols = 4 + cortesVendidos.length;
       const linhasHtml = pedidosValidos.map((p, idx) => {
         const tdsCortes = cortesVendidos.map((c) => {
           const q = p.itensNum[c.id];
@@ -2125,21 +2243,21 @@
         }).join('');
         const obsTrim = String(p.obs || '').trim();
         return `
-          <tr class="tv-print-row">
-            <td class="tv-col-status">
-              <div class="tv-status-stack">
-                <div class="tv-chk-line"><span class="tv-box${p.sep ? ' checked' : ''}">${p.sep ? '✓' : ''}</span><span>Sep</span></div>
-                <div class="tv-chk-line"><span class="tv-box${p.pago ? ' checked' : ''}">${p.pago ? '✓' : ''}</span><span>Pago</span></div>
-              </div>
-            </td>
-            <td class="tv-col-num">${idx + 1}</td>
-            <td class="tv-col-cliente">
-              <div>${esc(p.cliente.trim() || `Cliente ${idx + 1}`)}</div>
-              ${obsTrim ? `<div class="tv-doc-obs">Obs.: ${esc(obsTrim)}</div>` : ''}
-            </td>
-            ${tdsCortes}
-            <td class="tv-num tv-col-total">${esc(fmtDinheiroTabela(p.total))}</td>
-          </tr>
+          <tbody class="tv-pedido-group">
+            <tr class="tv-print-row">
+              <td class="tv-col-status">
+                <div class="tv-status-stack">
+                  <div class="tv-chk-line"><span class="tv-box${p.sep ? ' checked' : ''}">${p.sep ? '✓' : ''}</span><span>Sep</span></div>
+                  <div class="tv-chk-line"><span class="tv-box${p.pago ? ' checked' : ''}">${p.pago ? '✓' : ''}</span><span>Pago</span></div>
+                </div>
+              </td>
+              <td class="tv-col-num">${idx + 1}</td>
+              <td class="tv-col-cliente">${esc(p.cliente.trim() || `Cliente ${idx + 1}`)}</td>
+              ${tdsCortes}
+              <td class="tv-num tv-col-total">${esc(fmtDinheiroTabela(p.total))}</td>
+            </tr>
+            ${obsTrim ? `<tr class="tv-obs-row"><td colspan="${totalCols}" class="tv-obs-cell"><strong>Obs.:</strong> ${esc(obsTrim)}</td></tr>` : ''}
+          </tbody>
         `;
       }).join('');
 
@@ -2148,10 +2266,9 @@
         return `<td class="tv-num">${esc(fmtQtdTabela(soma))}</td>`;
       }).join('');
 
-      const origemInfo = obterOrigemInfo();
       const origemSub = origemInfo.key !== 'geral'
         ? `${origemInfo.animal ? `${padronizarNomeAnimal(origemInfo.animal.nome, origemInfo.animal.categoria)} · ` : ''}`
-        : '';
+        : (!dataAbate ? 'Sem data de abate · ' : '');
 
       const docHtml = `
         <div class="tv-doc ${orientEfetiva}">
@@ -2169,9 +2286,7 @@
                 <th class="tv-num tv-col-total">Total (R$)</th>
               </tr>
             </thead>
-            <tbody>
-              ${linhasHtml}
-            </tbody>
+            ${linhasHtml}
             <tfoot>
               <tr class="tv-total-geral-row">
                 <th scope="row" colspan="3">Total Geral (${plural(pedidosValidos.length, 'pedido', 'pedidos')})</th>
@@ -3674,6 +3789,7 @@
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
+      mesclarVendasLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -3971,11 +4087,13 @@
         if (id) {
           const r = await Cloud.update(kind, id, row);
           db[kind] = db[kind].map((x) => (x.id === id ? r : x));
+          saveCache();
           return r;
         }
         const rowComGrupo = grupoAtivo ? { ...row, grupo_id: grupoAtivo.id } : row;
         const [r] = await Cloud.insert(kind, [rowComGrupo], grupoAtivo ? grupoAtivo.id : null);
         db[kind].push(r);
+        saveCache();
         return r;
       } catch (err) {
         if (!semRede(err)) {
@@ -5981,6 +6099,7 @@
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
+      mesclarVendasLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -5994,6 +6113,7 @@
       if (c) {
         db = { ...emptyDb(), ...c.db };
         mesclarTiposLocais();
+        mesclarVendasLocais();
         padronizarAnimais(db.animais);
         papel = c.papel;
         grupoAtivo = c.grupoAtivo || { id: 'cache', nome: 'Meu Grupo', papel };
@@ -6031,12 +6151,14 @@
       if (fila.length) await enviarFila();
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
+      mesclarVendasLocais();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
       await refreshFotos();
       saveCache();
-      if (!dlg.open) render();
+      const vendasAberta = $('#vendasDlg') && $('#vendasDlg').open;
+      if (!dlg.open && !vendasAberta) render();
       if (!quiet) toast('Dados atualizados');
     } catch (err) {
       if (quiet && !semRede(err)) throw err;
