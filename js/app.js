@@ -1690,7 +1690,7 @@
       st.id = 'tvPrintPageStyle';
       document.head.appendChild(st);
     }
-    st.textContent = `@page { size: A4 ${orient === 'landscape' ? 'landscape' : 'portrait'}; margin: 10mm; }`;
+    st.textContent = `@page { size: A4 ${orient === 'portrait' ? 'portrait' : 'landscape'}; margin: 8mm; }`;
   }
 
   function abrirTabelaVendas() {
@@ -2034,6 +2034,17 @@
         : '';
 
       body.innerHTML = `
+        <div class="tv-top-bar">
+          <div class="tv-top-bar-row">
+            <div class="tv-resumo-live" id="tvResumoLive"></div>
+            <div class="tv-footer-btns">
+              <button type="button" class="btn small" data-tv-act="fechar">Cancelar</button>
+              <button type="button" class="btn small primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
+            </div>
+          </div>
+          <p class="form-error tv-top-aviso" id="tvAviso" hidden></p>
+        </div>
+
         <div class="tv-origem-box">
           <label class="tv-field-inline">
             <span>Animal / Abate de origem</span>
@@ -2084,16 +2095,6 @@
             <button type="button" class="btn tv-add-pedido-btn" data-tv-act="add-pedido">${ICON.plus} Adicionar pedido</button>
           </div>
         </div>
-
-        <p class="form-error" id="tvAviso" hidden></p>
-
-        <div class="tv-footer">
-          <div class="tv-resumo-live" id="tvResumoLive"></div>
-          <div class="tv-footer-btns">
-            <button type="button" class="btn" data-tv-act="fechar">Cancelar</button>
-            <button type="button" class="btn primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
-          </div>
-        </div>
       `;
 
       renderClientesUi();
@@ -2111,7 +2112,7 @@
 
       pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
 
-      ultimoOrientAuto = cortesVendidos.length >= 5 ? 'landscape' : 'portrait';
+      ultimoOrientAuto = 'landscape';
       const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
       aplicarPageOrientPrint(orientEfetiva);
 
