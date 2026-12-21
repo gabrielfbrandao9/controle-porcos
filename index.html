@@ -132,6 +132,42 @@
     <div class="dnp-dialog-body" id="dnpDlgBody"></div>
   </dialog>
 
+  <!-- Configuração da Tabela de Vendas (Controle de Pedidos) -->
+  <dialog id="vendasDlg" class="vendas-dialog">
+    <div class="dnp-dlg-head">
+      <div class="dnp-dlg-titles">
+        <h2 id="vendasDlgTitle" class="dnp-dlg-title">Tabela de Vendas</h2>
+        <div id="vendasDlgMeta" class="dnp-dlg-meta">Controle de pedidos para impressão / PDF</div>
+      </div>
+      <button type="button" class="dnp-dlg-close" id="vendasDlgCloseBtn" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="vendas-dialog-body" id="vendasDlgBody"></div>
+  </dialog>
+
+  <!-- Pré-visualização da Folha A4 (Impressão / PDF) -->
+  <div id="printPreviewOverlay" class="print-preview-overlay" hidden>
+    <div class="print-toolbar">
+      <button type="button" class="btn small" id="tvVoltarBtn">← Editar pedidos</button>
+      <div class="seg print-orient-seg" role="group" aria-label="Orientação da página">
+        <button type="button" class="on" data-tv-orient="auto">Auto</button>
+        <button type="button" data-tv-orient="portrait">Retrato</button>
+        <button type="button" data-tv-orient="landscape">Paisagem</button>
+      </div>
+      <div class="print-toolbar-right">
+        <button type="button" class="btn small primary" id="tvImprimirBtn">Imprimir / PDF</button>
+        <button type="button" class="icon" id="tvFecharPreviewBtn" aria-label="Fechar pré-visualização">×</button>
+      </div>
+    </div>
+    <div class="print-sheet-wrap">
+      <div id="printPreviewSheet" class="print-sheet"></div>
+    </div>
+  </div>
+
+  <!-- Área dedicada para impressão A4 limpa -->
+  <div id="printArea" class="print-area"></div>
+
   <input type="file" id="fotoInput" accept="image/*" hidden>
   <input type="file" id="fotosLote" accept="image/*" multiple hidden>
   <input type="file" id="sosInput" multiple hidden>

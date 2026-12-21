@@ -1471,8 +1471,9 @@
 
     const chip = (v, label) => `<button type="button" class="chip${ano === v ? ' on' : ''}" data-act="filter-ano" data-value="${v}">${label}</button>`;
     return `${pageHead('Finanças', 'Gastos, receitas e abates',
-      editBtn(`<button type="button" class="btn primary" data-act="lancamento-new">${ICON.plus} Lançamento</button>
-        <button type="button" class="btn" data-act="abate-new">${ICON.plus} Abate</button>`))}
+      `${editBtn(`<button type="button" class="btn primary" data-act="lancamento-new">${ICON.plus} Lançamento</button>
+        <button type="button" class="btn" data-act="abate-new">${ICON.plus} Abate</button>`)}
+        <button type="button" class="btn" data-act="tabela-vendas">${ICON.fileText} Tabela de Vendas</button>`)}
       <div class="chips">${chip('todos', 'Tudo')}${anos.map((a) => chip(a, a)).join('')}</div>
       <div class="stats">
         ${stat('Despesas', fmtMoney(t.despesas), `Ração ${fmtMoney(t.racao)} · Soro ${fmtMoney(t.soro)}${t.outras > 0 ? ` · Outras ${fmtMoney(t.outras)}` : ''}`)}
@@ -1523,6 +1524,574 @@
           <td class="num">${x.temValor && x.kgComValor > 0 ? esc(fmtMoney(x.valor / x.kgComValor)) : '—'}</td></tr>`).join('')}</tbody>
       </table></div>
       <p class="muted small">Valor e preço médio só contam as partes lançadas com preço. Abates antigos têm só o valor total.</p>`, { sub: true });
+  }
+
+  // ---------- Tabela de Vendas (Controle de Pedidos / Impressão A4) ----------
+
+  const CORTES_VENDA_PADRAO = [
+    { id: 'carne', nome: 'Carne', preco: 20 },
+    { id: 'toucinho', nome: 'Touc.', preco: 10 },
+    { id: 'costela', nome: 'Costela', preco: 23 },
+    { id: 'tripas', nome: 'Tripas', preco: 15 },
+    { id: 'panceta', nome: 'Panceta', preco: 15 },
+    { id: 'pes', nome: 'Pés', preco: 15 },
+    { id: 'cabeca', nome: 'Cabeça', preco: 5 },
+    { id: 'figado', nome: 'Fígado', preco: 12 },
+  ];
+
+  function normalizarNomeCorteVenda(nome) {
+    const raw = String(nome || '').trim();
+    const k = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (k === 'carne') return 'Carne';
+    if (k === 'toucinho' || k === 'touc' || k === 'touc.') return 'Touc.';
+    if (k === 'costela') return 'Costela';
+    if (k === 'tripa' || k === 'tripas') return 'Tripas';
+    if (k === 'panceta') return 'Panceta';
+    if (k === 'pe' || k === 'pes') return 'Pés';
+    if (k === 'cabeca') return 'Cabeça';
+    if (k === 'figado') return 'Fígado';
+    return raw;
+  }
+
+  const tvCortesKey = () => `porcos:vendas_cortes:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
+  const tvPedidosKey = (data) => `porcos:vendas_pedidos:${grupoAtivo ? grupoAtivo.id : 'padrao'}:${data || 'sem_data'}`;
+
+  function carregarCortesVenda() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(tvCortesKey()) || 'null');
+      if (Array.isArray(raw) && raw.length) {
+        return raw
+          .filter((c) => c && String(c.nome || '').trim())
+          .map((c, idx) => ({
+            id: c.id || `c_${idx}_${normalizarChaveTipo(c.nome)}`,
+            nome: String(c.nome).trim(),
+            preco: Number(c.preco) >= 0 ? Number(c.preco) : 0,
+          }));
+      }
+    } catch (e) {}
+    return CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
+  }
+
+  function salvarCortesVenda(cortes) {
+    try {
+      localStorage.setItem(tvCortesKey(), JSON.stringify(cortes || []));
+    } catch (e) {}
+  }
+
+  function carregarPedidosVenda(data) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(tvPedidosKey(data)) || 'null');
+      if (Array.isArray(raw)) {
+        return raw.map((p) => ({
+          id: p.id || `p_${Math.random().toString(36).slice(2, 9)}`,
+          cliente: String(p.cliente || ''),
+          itens: (p.itens && typeof p.itens === 'object') ? { ...p.itens } : {},
+        }));
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function salvarPedidosVenda(data, pedidos) {
+    try {
+      localStorage.setItem(tvPedidosKey(data), JSON.stringify(pedidos || []));
+    } catch (e) {}
+  }
+
+  function fmtPrecoTabela(n) {
+    const v = Number(n || 0);
+    if (Number.isInteger(v)) return String(v);
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtQtdTabela(n) {
+    const v = Number(n || 0);
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+  }
+
+  function fmtDinheiroTabela(n) {
+    const v = Number(n || 0);
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function aplicarPageOrientPrint(orient) {
+    let st = $('#tvPrintPageStyle');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'tvPrintPageStyle';
+      document.head.appendChild(st);
+    }
+    st.textContent = `@page { size: A4 ${orient === 'landscape' ? 'landscape' : 'portrait'}; margin: 10mm; }`;
+  }
+
+  function abrirTabelaVendas() {
+    const dlgVendas = $('#vendasDlg');
+    const body = $('#vendasDlgBody');
+    const previewOverlay = $('#printPreviewOverlay');
+    const previewSheet = $('#printPreviewSheet');
+    const printArea = $('#printArea');
+    if (!dlgVendas || !body) return;
+
+    const abatesOrdenados = sortByDate(db.abates || [], 'data', true);
+    const abatePadrao = abatesOrdenados.find((a) => partesAbate(a).length > 0) || abatesOrdenados[0] || null;
+
+    let dataAtual = (abatePadrao && abatePadrao.data) || hoje();
+    const tinhaCortesSalvos = !!localStorage.getItem(tvCortesKey());
+    let cortes = carregarCortesVenda();
+    let pedidos = carregarPedidosVenda(dataAtual);
+    let orientEscolha = 'auto';
+    let ultimoOrientAuto = 'portrait';
+
+    function abateDaData(data) {
+      return abatesOrdenados.filter((a) => String(a.data || '').slice(0, 10) === data);
+    }
+
+    function aplicarPrecosDoAbate(data) {
+      const abs = abateDaData(data);
+      if (!abs.length) return;
+      const mapaNorm = new Map();
+      cortes.forEach((c) => mapaNorm.set(normalizarNomeCorteVenda(c.nome).toLowerCase(), c));
+      abs.forEach((ab) => {
+        partesAbate(ab).forEach((it) => {
+          const nomeNorm = normalizarNomeCorteVenda(it.parte);
+          const key = nomeNorm.toLowerCase();
+          const existente = mapaNorm.get(key);
+          if (existente) {
+            if (it.preco != null && Number(it.preco) > 0) existente.preco = Number(it.preco);
+          } else {
+            const novo = {
+              id: `c_${Date.now()}_${normalizarChaveTipo(nomeNorm)}`,
+              nome: nomeNorm,
+              preco: it.preco != null && Number(it.preco) >= 0 ? Number(it.preco) : 0,
+            };
+            cortes.push(novo);
+            mapaNorm.set(key, novo);
+          }
+        });
+      });
+      salvarCortesVenda(cortes);
+    }
+
+    if (!tinhaCortesSalvos && abateDaData(dataAtual).length) {
+      aplicarPrecosDoAbate(dataAtual);
+    }
+
+    function calcularResumo() {
+      const pedidosValidos = [];
+      const totaisPorCorte = new Map();
+      cortes.forEach((c) => totaisPorCorte.set(c.id, 0));
+
+      pedidos.forEach((p) => {
+        let totalPedido = 0;
+        let temItem = false;
+        const itensNum = {};
+        cortes.forEach((c) => {
+          const rawVal = p.itens ? p.itens[c.id] : null;
+          const qtd = typeof rawVal === 'number' ? rawVal : parseNum(String(rawVal || ''));
+          if (qtd != null && !Number.isNaN(qtd) && qtd > 0) {
+            temItem = true;
+            itensNum[c.id] = qtd;
+            totalPedido += qtd * Number(c.preco || 0);
+            totaisPorCorte.set(c.id, (totaisPorCorte.get(c.id) || 0) + qtd);
+          }
+        });
+        if (temItem) {
+          pedidosValidos.push({
+            ...p,
+            itensNum,
+            total: Math.round(totalPedido * 100) / 100,
+          });
+        }
+      });
+
+      const cortesVendidos = cortes.filter((c) => (totaisPorCorte.get(c.id) || 0) > 0);
+      const totalGeral = Math.round(pedidosValidos.reduce((s, p) => s + p.total, 0) * 100) / 100;
+      return { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral };
+    }
+
+    function mostrarAviso(msg) {
+      const box = $('#tvAviso', body);
+      if (!box) return;
+      box.textContent = msg || '';
+      box.hidden = !msg;
+    }
+
+    function atualizarTotaisAoVivo() {
+      const { pedidosValidos, cortesVendidos, totalGeral } = calcularResumo();
+      pedidos.forEach((p) => {
+        let sub = 0;
+        cortes.forEach((c) => {
+          const rawVal = p.itens ? p.itens[c.id] : null;
+          const qtd = typeof rawVal === 'number' ? rawVal : parseNum(String(rawVal || ''));
+          if (qtd != null && !Number.isNaN(qtd) && qtd > 0) sub += qtd * Number(c.preco || 0);
+        });
+        const badge = $(`[data-tv-ped-total="${p.id}"]`, body);
+        if (badge) badge.textContent = fmtMoney(Math.round(sub * 100) / 100);
+      });
+      const resumoEl = $('#tvResumoLive', body);
+      if (resumoEl) {
+        resumoEl.innerHTML = pedidosValidos.length
+          ? `<strong>${plural(pedidosValidos.length, 'pedido válido', 'pedidos válidos')}</strong> · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')} · Total: <strong class="pos-text">${esc(fmtMoney(totalGeral))}</strong>`
+          : '<span class="muted">Nenhum item vendido informado ainda.</span>';
+      }
+      const cortesResumo = $('#tvCortesResumo', body);
+      if (cortesResumo) {
+        cortesResumo.textContent = `${plural(cortes.length, 'corte', 'cortes')} (${cortes.slice(0, 3).map((c) => `${c.nome} R$ ${fmtPrecoTabela(c.preco)}`).join(', ')}${cortes.length > 3 ? '…' : ''})`;
+      }
+      if (pedidosValidos.length && cortesVendidos.length) mostrarAviso('');
+    }
+
+    function renderModal() {
+      const absData = abateDaData(dataAtual);
+      const refAbateHtml = absData.length
+        ? `<div class="tv-abate-info">
+            <div class="tv-abate-info-txt">
+              <strong>Abate em ${esc(fmtDate(dataAtual))}:</strong>
+              <span>${absData.flatMap((a) => partesAbate(a)).map((i) => `${esc(normalizarNomeCorteVenda(i.parte))} ${i.kg != null ? esc(fmtKg(i.kg)) : ''}`).filter(Boolean).join(' · ') || 'Sem partes detalhadas'}</span>
+            </div>
+            <button type="button" class="btn small ghost" data-tv-act="sync-abate">Puxar preços</button>
+          </div>`
+        : '';
+
+      const abatesComData = abatesOrdenados.filter((a) => a.data);
+      const selectAbateHtml = abatesComData.length
+        ? `<label class="tv-field-inline">
+            <span>Abate cadastrado</span>
+            <select id="tvAbateRef">
+              <option value="">— Escolher por data de abate —</option>
+              ${abatesComData.map((a) => `<option value="${esc(a.data)}"${a.data === dataAtual ? ' selected' : ''}>${esc(fmtDate(a.data))}${a.animal_id ? ` · ${esc(nomeAnimal(a.animal_id))}` : ''}${a.valor ? ` (${esc(fmtMoney(a.valor))})` : ''}</option>`).join('')}
+            </select>
+          </label>`
+        : '';
+
+      const cortesListaHtml = cortes.map((c) => `
+        <div class="tv-corte-row" data-corte-id="${esc(c.id)}">
+          <input type="text" class="tv-corte-nome" data-tv-corte-nome="${esc(c.id)}" value="${esc(c.nome)}" placeholder="Corte" aria-label="Nome do corte">
+          <span class="input-affix tv-corte-preco-wrap">
+            <i>R$</i>
+            <input type="text" inputmode="decimal" data-tv-corte-preco="${esc(c.id)}" value="${esc(toInput(c.preco))}" placeholder="0" aria-label="Preço de ${esc(c.nome)}">
+          </span>
+          <button type="button" class="icon tv-del-btn" data-tv-act="del-corte" data-id="${esc(c.id)}" aria-label="Remover corte">×</button>
+        </div>
+      `).join('');
+
+      const pedidosHtml = pedidos.length
+        ? pedidos.map((p, idx) => `
+          <div class="tv-pedido-card" data-pedido-id="${esc(p.id)}">
+            <div class="tv-pedido-head">
+              <span class="tv-pedido-num">#${idx + 1}</span>
+              <input type="text" class="tv-pedido-cliente" data-tv-cliente="${esc(p.id)}" value="${esc(p.cliente)}" placeholder="Nome do cliente (ex.: Maria, João)" aria-label="Nome do cliente">
+              <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
+              <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
+            </div>
+            <div class="tv-pedido-itens">
+              ${cortes.map((c) => {
+                const val = p.itens && p.itens[c.id] != null ? p.itens[c.id] : '';
+                return `
+                  <label class="tv-item-box">
+                    <span class="tv-item-label">${esc(c.nome)} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></span>
+                    <input type="text" inputmode="decimal" data-tv-qtd="${esc(p.id)}:${esc(c.id)}" value="${esc(typeof val === 'number' ? toInput(val) : val)}" placeholder="0" autocomplete="off">
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')
+        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado para esta data. Toque em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
+
+      const vendasLancDia = (db.lancamentos || []).filter((l) => l.data === dataAtual && l.categoria === 'venda' && !/^Abate:/i.test(l.descricao || ''));
+
+      body.innerHTML = `
+        <div class="tv-config-grid">
+          <label class="tv-field-inline">
+            <span>Data do Abate / Venda</span>
+            <input type="date" id="tvData" value="${esc(dataAtual)}">
+          </label>
+          ${selectAbateHtml}
+        </div>
+        ${refAbateHtml}
+
+        <details class="tv-cortes-details">
+          <summary>
+            <span>Cortes e Preços</span>
+            <small class="muted" id="tvCortesResumo"></small>
+          </summary>
+          <div class="tv-cortes-panel">
+            <div class="tv-cortes-list">${cortesListaHtml}</div>
+            <div class="tv-cortes-actions">
+              <button type="button" class="btn small ghost" data-tv-act="add-corte">${ICON.plus} Novo corte</button>
+              <button type="button" class="btn small ghost" data-tv-act="reset-cortes">Restaurar padrão</button>
+            </div>
+          </div>
+        </details>
+
+        <div class="tv-pedidos-secao">
+          <div class="tv-pedidos-head">
+            <h3>Pedidos dos Clientes</h3>
+            <div class="tv-pedidos-head-btns">
+              ${vendasLancDia.length ? `<button type="button" class="btn small ghost" data-tv-act="import-lancs" title="Criar pedidos a partir dos lançamentos de venda da data">Puxar vendas (${vendasLancDia.length})</button>` : ''}
+              <button type="button" class="btn small primary" data-tv-act="add-pedido">${ICON.plus} Pedido</button>
+            </div>
+          </div>
+          <div class="tv-pedidos-list" id="tvPedidosList">
+            ${pedidosHtml}
+          </div>
+        </div>
+
+        <p class="form-error" id="tvAviso" hidden></p>
+
+        <div class="tv-footer">
+          <div class="tv-resumo-live" id="tvResumoLive"></div>
+          <div class="tv-footer-btns">
+            <button type="button" class="btn" data-tv-act="fechar">Cancelar</button>
+            <button type="button" class="btn primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
+          </div>
+        </div>
+      `;
+
+      atualizarTotaisAoVivo();
+    }
+
+    function gerarDocumentoImpressao() {
+      const { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral } = calcularResumo();
+      if (!pedidosValidos.length || !cortesVendidos.length) {
+        const msg = 'Nenhuma venda registrada para gerar o documento.';
+        mostrarAviso(msg);
+        toast(msg);
+        return;
+      }
+
+      ultimoOrientAuto = cortesVendidos.length >= 5 ? 'landscape' : 'portrait';
+      const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
+      aplicarPageOrientPrint(orientEfetiva);
+
+      const tituloDoc = `CONTROLE DE PEDIDOS - VENDA DE CARNE DE PORCO (${fmtDate(dataAtual)})`;
+      const thCortes = cortesVendidos.map((c) => `<th class="tv-num">${esc(c.nome)}<br><small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></th>`).join('');
+      const linhasHtml = pedidosValidos.map((p, idx) => {
+        const tdsCortes = cortesVendidos.map((c) => {
+          const q = p.itensNum[c.id];
+          return `<td class="tv-num">${q > 0 ? esc(fmtQtdTabela(q)) : '<span class="tv-vazio">—</span>'}</td>`;
+        }).join('');
+        return `
+          <tr class="tv-print-row">
+            <td class="tv-col-status">
+              <div class="tv-status-stack">
+                <div class="tv-chk-line"><span class="tv-box"></span><span>Sep</span></div>
+                <div class="tv-chk-line"><span class="tv-box"></span><span>Pago</span></div>
+              </div>
+            </td>
+            <td class="tv-col-num">${idx + 1}</td>
+            <td class="tv-col-cliente">${esc(p.cliente.trim() || `Cliente ${idx + 1}`)}</td>
+            ${tdsCortes}
+            <td class="tv-num tv-col-total">${esc(fmtDinheiroTabela(p.total))}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const tdTotaisCortes = cortesVendidos.map((c) => {
+        const soma = Math.round((totaisPorCorte.get(c.id) || 0) * 1000) / 1000;
+        return `<td class="tv-num">${esc(fmtQtdTabela(soma))}</td>`;
+      }).join('');
+
+      const docHtml = `
+        <div class="tv-doc ${orientEfetiva}">
+          <header class="tv-doc-header">
+            <h1>${esc(tituloDoc)}</h1>
+            <div class="tv-doc-sub">${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}</div>
+          </header>
+          <table class="tv-print-table">
+            <thead>
+              <tr>
+                <th class="tv-col-status">Status</th>
+                <th class="tv-col-num">Nº</th>
+                <th class="tv-col-cliente">Cliente</th>
+                ${thCortes}
+                <th class="tv-num tv-col-total">Total (R$)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${linhasHtml}
+            </tbody>
+            <tfoot>
+              <tr class="tv-total-geral-row">
+                <th scope="row" colspan="3">Total Geral (${plural(pedidosValidos.length, 'pedido', 'pedidos')})</th>
+                ${tdTotaisCortes}
+                <td class="tv-num tv-col-total">R$ ${esc(fmtDinheiroTabela(totalGeral))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `;
+
+      if (previewSheet) previewSheet.innerHTML = docHtml;
+      if (printArea) printArea.innerHTML = docHtml;
+
+      // Atualiza botões de orientação na barra de preview
+      if (previewOverlay) {
+        $$('[data-tv-orient]', previewOverlay).forEach((b) => {
+          const val = b.dataset.tvOrient;
+          if (val === 'auto') b.textContent = `Auto (${ultimoOrientAuto === 'landscape' ? 'Paisagem' : 'Retrato'})`;
+          b.classList.toggle('on', val === orientEscolha);
+        });
+        previewOverlay.hidden = false;
+      }
+      dlgVendas.close();
+    }
+
+    body.oninput = (e) => {
+      const t = e.target;
+      if (t.dataset.tvCliente) {
+        const p = pedidos.find((x) => x.id === t.dataset.tvCliente);
+        if (p) {
+          p.cliente = t.value;
+          salvarPedidosVenda(dataAtual, pedidos);
+        }
+        return;
+      }
+      if (t.dataset.tvQtd) {
+        const [pedId, corteId] = t.dataset.tvQtd.split(':');
+        const p = pedidos.find((x) => x.id === pedId);
+        if (p) {
+          if (!p.itens) p.itens = {};
+          p.itens[corteId] = t.value;
+          salvarPedidosVenda(dataAtual, pedidos);
+          atualizarTotaisAoVivo();
+        }
+        return;
+      }
+      if (t.dataset.tvCorteNome) {
+        const c = cortes.find((x) => x.id === t.dataset.tvCorteNome);
+        if (c) {
+          c.nome = t.value;
+          salvarCortesVenda(cortes);
+          const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
+          pedLabel.forEach((inp) => {
+            const lbl = inp.closest('.tv-item-box') && inp.closest('.tv-item-box').querySelector('.tv-item-label');
+            if (lbl) lbl.innerHTML = `${esc(c.nome || 'Corte')} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small>`;
+          });
+          atualizarTotaisAoVivo();
+        }
+        return;
+      }
+      if (t.dataset.tvCortePreco) {
+        const c = cortes.find((x) => x.id === t.dataset.tvCortePreco);
+        if (c) {
+          const val = parseNum(t.value);
+          c.preco = val != null && !Number.isNaN(val) && val >= 0 ? val : 0;
+          salvarCortesVenda(cortes);
+          const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
+          pedLabel.forEach((inp) => {
+            const lbl = inp.closest('.tv-item-box') && inp.closest('.tv-item-box').querySelector('.tv-item-label');
+            if (lbl) lbl.innerHTML = `${esc(c.nome || 'Corte')} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small>`;
+          });
+          atualizarTotaisAoVivo();
+        }
+      }
+    };
+
+    body.onchange = (e) => {
+      const t = e.target;
+      if (t.id === 'tvData') {
+        dataAtual = t.value || hoje();
+        pedidos = carregarPedidosVenda(dataAtual);
+        renderModal();
+        return;
+      }
+      if (t.id === 'tvAbateRef' && t.value) {
+        dataAtual = t.value;
+        aplicarPrecosDoAbate(dataAtual);
+        pedidos = carregarPedidosVenda(dataAtual);
+        renderModal();
+      }
+    };
+
+    body.onclick = (e) => {
+      const btn = e.target.closest('[data-tv-act]');
+      if (!btn) return;
+      const act = btn.dataset.tvAct;
+      if (act === 'fechar') {
+        dlgVendas.close();
+      } else if (act === 'sync-abate') {
+        aplicarPrecosDoAbate(dataAtual);
+        toast('Cortes e preços atualizados a partir do abate.');
+        renderModal();
+      } else if (act === 'add-corte') {
+        cortes.push({ id: `c_${Date.now()}`, nome: 'Novo corte', preco: 0 });
+        salvarCortesVenda(cortes);
+        renderModal();
+        const ultimo = $('.tv-corte-row:last-child .tv-corte-nome', body);
+        if (ultimo) { ultimo.focus(); ultimo.select(); }
+      } else if (act === 'del-corte') {
+        if (cortes.length <= 1) { toast('Mantenha pelo menos um corte.'); return; }
+        cortes = cortes.filter((c) => c.id !== btn.dataset.id);
+        salvarCortesVenda(cortes);
+        renderModal();
+      } else if (act === 'reset-cortes') {
+        cortes = CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
+        salvarCortesVenda(cortes);
+        toast('Cortes e preços padrão restaurados.');
+        renderModal();
+      } else if (act === 'add-pedido') {
+        const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        pedidos.push({ id: novoId, cliente: '', itens: {} });
+        salvarPedidosVenda(dataAtual, pedidos);
+        renderModal();
+        const inp = $(`[data-tv-cliente="${novoId}"]`, body);
+        if (inp) inp.focus();
+      } else if (act === 'del-pedido') {
+        pedidos = pedidos.filter((p) => p.id !== btn.dataset.id);
+        salvarPedidosVenda(dataAtual, pedidos);
+        renderModal();
+      } else if (act === 'import-lancs') {
+        const vendasDia = (db.lancamentos || []).filter((l) => l.data === dataAtual && l.categoria === 'venda' && !/^Abate:/i.test(l.descricao || ''));
+        let adicionados = 0;
+        vendasDia.forEach((l) => {
+          const desc = String(l.descricao || '').trim();
+          const jaTem = pedidos.some((p) => p.cliente.trim().toLowerCase() === desc.toLowerCase());
+          if (desc && !jaTem) {
+            pedidos.push({ id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, cliente: desc, itens: {} });
+            adicionados++;
+          }
+        });
+        salvarPedidosVenda(dataAtual, pedidos);
+        if (adicionados) {
+          toast(`${plural(adicionados, 'cliente importado', 'clientes importados')}. Preencha as quantidades dos cortes.`);
+          renderModal();
+        } else {
+          toast('Os clientes dessa data já estão na lista.');
+        }
+      } else if (act === 'gerar') {
+        gerarDocumentoImpressao();
+      }
+    };
+
+    if (previewOverlay) {
+      previewOverlay.onclick = (e) => {
+        if (e.target.closest('#tvVoltarBtn')) {
+          previewOverlay.hidden = true;
+          dlgVendas.showModal();
+          return;
+        }
+        if (e.target.closest('#tvFecharPreviewBtn')) {
+          previewOverlay.hidden = true;
+          return;
+        }
+        if (e.target.closest('#tvImprimirBtn')) {
+          const orientFinal = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
+          aplicarPageOrientPrint(orientFinal);
+          window.print();
+          return;
+        }
+        const orientBtn = e.target.closest('[data-tv-orient]');
+        if (orientBtn) {
+          orientEscolha = orientBtn.dataset.tvOrient;
+          gerarDocumentoImpressao();
+        }
+      };
+    }
+
+    renderModal();
+    dlgVendas.showModal();
   }
 
   // ---------- SOS Suínos (Documentos e Apoio ao Manejo) ----------
@@ -4497,6 +5066,7 @@
     'lancamento-edit': (el) => formLancamento(byId('lancamentos', el.dataset.id)),
     'abate-new': () => formAbate(null),
     'abate-edit': (el) => formAbate(byId('abates', el.dataset.id)),
+    'tabela-vendas': () => abrirTabelaVendas(),
     'racao-new': () => formRacao(null),
     'racao-edit': (el) => formRacao(byId('racoes', el.dataset.id)),
     'racao-modo': (el) => { racaoModo = el.dataset.value; render(); },
@@ -5138,6 +5708,20 @@
           rect.left <= e.clientX && e.clientX <= rect.left + rect.width
         );
         if (!inDialog) dnpDlg.close();
+      });
+    }
+
+    const vendasDlg = $('#vendasDlg');
+    const vendasClose = $('#vendasDlgCloseBtn');
+    if (vendasClose && vendasDlg) {
+      vendasClose.addEventListener('click', () => vendasDlg.close());
+      vendasDlg.addEventListener('click', (e) => {
+        const rect = vendasDlg.getBoundingClientRect();
+        const inDialog = (
+          rect.top <= e.clientY && e.clientY <= rect.top + rect.height &&
+          rect.left <= e.clientX && e.clientX <= rect.left + rect.width
+        );
+        if (!inDialog) vendasDlg.close();
       });
     }
 
