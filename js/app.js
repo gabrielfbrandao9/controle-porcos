@@ -1590,7 +1590,7 @@
           .map((c) => String(c || '').trim())
           .filter((c) => {
             const k = c.toLowerCase();
-            if (!c || vistos.has(k)) return false;
+            if (c.length < 2 || vistos.has(k)) return false;
             vistos.add(k);
             return true;
           })
@@ -1605,7 +1605,7 @@
       const limpos = [...new Map(
         (clientes || [])
           .map((c) => String(c || '').trim())
-          .filter(Boolean)
+          .filter((c) => c.length >= 2)
           .map((c) => [c.toLowerCase(), c])
       ).values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
       localStorage.setItem(tvClientesKey(), JSON.stringify(limpos));
@@ -1862,8 +1862,6 @@
       if (pedidosValidos.length && cortesVendidos.length) mostrarAviso('');
     }
 
-    let autoSaveTimers = new Map();
-
     const normalizarBuscaCli = (s) => String(s || '')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase().trim();
@@ -1876,15 +1874,6 @@
         return true;
       }
       return false;
-    }
-
-    function agendarAutoSaveCliente(pedId, nome) {
-      if (autoSaveTimers.has(pedId)) clearTimeout(autoSaveTimers.get(pedId));
-      const t = setTimeout(() => {
-        autoSaveTimers.delete(pedId);
-        autoSalvarCliente(nome);
-      }, 550);
-      autoSaveTimers.set(pedId, t);
     }
 
     function fecharTodosCombobox(excetoWrap = null) {
@@ -2120,6 +2109,8 @@
         return;
       }
 
+      pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
+
       ultimoOrientAuto = cortesVendidos.length >= 5 ? 'landscape' : 'portrait';
       const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
       aplicarPageOrientPrint(orientEfetiva);
@@ -2213,7 +2204,6 @@
         if (p) {
           p.cliente = t.value;
           salvarPedidosVenda(origemAtual, pedidos);
-          agendarAutoSaveCliente(p.id, t.value);
           const wrap = t.closest('.tv-combobox');
           if (wrap) {
             const menu = $('.tv-combo-menu', wrap);
@@ -2301,11 +2291,6 @@
     body.onfocusout = (e) => {
       const t = e.target;
       if (t.dataset.tvCliente) {
-        const pedId = t.dataset.tvCliente;
-        if (autoSaveTimers.has(pedId)) {
-          clearTimeout(autoSaveTimers.get(pedId));
-          autoSaveTimers.delete(pedId);
-        }
         autoSalvarCliente(t.value);
         setTimeout(() => {
           const wrap = t.closest('.tv-combobox');
@@ -2390,10 +2375,24 @@
       if (t.dataset.tvCliente) {
         const wrap = t.closest('.tv-combobox');
         const menu = wrap && $('.tv-combo-menu', wrap);
-        if (!menu || menu.hidden) return;
+        if (!menu || menu.hidden) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            autoSalvarCliente(t.value);
+          }
+          return;
+        }
         const opts = $$('.tv-combo-opt', menu);
         if (!opts.length) {
-          if (e.key === 'Escape') menu.hidden = true;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            autoSalvarCliente(t.value);
+            menu.hidden = true;
+          } else if (e.key === 'Escape') {
+            menu.hidden = true;
+          }
           return;
         }
         const curIdx = opts.findIndex((o) => o.classList.contains('active'));
@@ -2418,6 +2417,7 @@
               p.cliente = nome;
               t.value = nome;
               salvarPedidosVenda(origemAtual, pedidos);
+              autoSalvarCliente(nome);
             }
             menu.hidden = true;
           }
