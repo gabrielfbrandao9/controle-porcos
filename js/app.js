@@ -1739,17 +1739,24 @@
       porOrigem.set(row.origem, { row, pedidos: lista, updatedAt: ts, pendingSync: false });
     });
 
-    // Apenas edições locais pendentes de envio mais recentes sobrescrevem temporariamente até subir para o banco
+    // Apenas edições locais pendentes (ou dados legados ainda não enviados ao banco) sobem para a nuvem
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith(prefix)) continue;
         const origem = k.slice(prefix.length);
         const local = lerStoragePedidos(k);
-        if (!local || !local.pendingSync) continue;
+        if (!local) continue;
         const remoto = porOrigem.get(origem);
-        if (!remoto || local.updatedAt > remoto.updatedAt) {
-          porOrigem.set(origem, { row: remoto ? remoto.row : null, pedidos: local.pedidos, updatedAt: local.updatedAt, pendingSync: true });
+        const legadoNaoEnviado = !remoto && local.pedidos.length > 0;
+        if (!local.pendingSync && !legadoNaoEnviado) continue;
+        if (!remoto || local.updatedAt >= remoto.updatedAt) {
+          porOrigem.set(origem, {
+            row: remoto ? remoto.row : null,
+            pedidos: local.pedidos,
+            updatedAt: local.updatedAt || Date.now(),
+            pendingSync: true,
+          });
         }
       }
     } catch (e) {}
@@ -1768,7 +1775,58 @@
 
     // Reconcilia cache local de clientes com o que veio do banco
     const remotosCli = limparClientesLista(db.vendas_clientes.map((r) => r && r.nome).filter(Boolean));
-    if (remotosCli.length) gravarClientesCacheLocal(remotosCli);
+    const locaisCli = lerClientesCacheLocal();
+    const unificadosCli = limparClientesLista([...remotosCli, ...locaisCli]);
+    if (unificadosCli.length) gravarClientesCacheLocal(unificadosCli);
+  }
+
+  async function sincronizarPendenciasVendas() {
+    if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache' || !navigator.onLine) return;
+    const gid = grupoAtivo.id;
+    const prefix = `porcos:vendas_pedidos_origem:${gid}:`;
+
+    // 1. Sobe clientes salvos localmente que ainda não estão no banco
+    try {
+      const remotosKeys = new Set(
+        (db.vendas_clientes || []).map((r) => String((r && (r.nome_chave || r.nome)) || '').trim().toLowerCase()).filter(Boolean)
+      );
+      const faltantesCli = lerClientesCacheLocal()
+        .filter((nome) => !remotosKeys.has(nome.toLowerCase()))
+        .map((nome) => ({ grupo_id: gid, nome, nome_chave: nome.toLowerCase() }));
+      if (faltantesCli.length) {
+        const resCli = await Cloud.upsert('vendas_clientes', faltantesCli, 'grupo_id,nome_chave', gid);
+        if (Array.isArray(resCli)) {
+          const mapa = new Map((db.vendas_clientes || []).map((r) => [String((r.nome_chave || r.nome || '')).toLowerCase(), r]));
+          resCli.forEach((r) => {
+            if (r) mapa.set(String((r.nome_chave || r.nome || '')).toLowerCase(), r);
+          });
+          db.vendas_clientes = [...mapa.values()];
+        }
+      }
+    } catch (err) {
+      setTvSyncStatus('err', `Erro ao salvar clientes: ${errMsg(err)}`);
+    }
+
+    // 2. Sobe pedidos pendentes ou legados que ainda não existem no banco
+    try {
+      const origensParaSubir = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const origem = k.slice(prefix.length);
+        const local = lerStoragePedidos(k);
+        if (!local) continue;
+        const existeRemoto = (db.vendas_pedidos || []).some((r) => r && r.origem === origem && r.id);
+        if (local.pendingSync || (!existeRemoto && local.pedidos.length > 0)) {
+          origensParaSubir.push({ origem, pedidos: local.pedidos });
+        }
+      }
+      for (const item of origensParaSubir) {
+        await sincronizarVendasNuvem(item.origem, item.pedidos);
+      }
+    } catch (err) {
+      setTvSyncStatus('err', `Erro ao salvar pedidos: ${errMsg(err)}`);
+    }
   }
 
   let syncVendasTimers = new Map();
@@ -2845,6 +2903,7 @@
       if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache' || !navigator.onLine) return;
       setTvSyncStatus('warn', 'Sincronizando com a nuvem…');
       try {
+        await sincronizarPendenciasVendas();
         const [remotoPedidos, remotoClientes] = await Promise.all([
           Cloud.loadTable('vendas_pedidos', grupoAtivo.id),
           Cloud.loadTable('vendas_clientes', grupoAtivo.id),
@@ -3959,6 +4018,7 @@
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
       mesclarVendasLocais();
+      sincronizarPendenciasVendas();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -6269,6 +6329,7 @@
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
       mesclarVendasLocais();
+      sincronizarPendenciasVendas();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
@@ -6321,6 +6382,7 @@
       db = await Cloud.loadAll(grupoAtivo.id);
       mesclarTiposLocais();
       mesclarVendasLocais();
+      sincronizarPendenciasVendas();
       sincronizarNomesAnimais();
       loadedAt = Date.now();
       offline = false;
