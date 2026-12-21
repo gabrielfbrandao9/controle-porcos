@@ -3065,6 +3065,24 @@ dialog.vendas-dialog .dnp-dlg-head {
   font-size: 0.82rem;
   line-height: 1.3;
 }
+.tv-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tv-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tv-sync-status.ok { color: var(--ok); }
+.tv-sync-status.warn { color: var(--warn); }
+.tv-sync-status.err { color: var(--danger); }
 .tv-footer-btns {
   display: flex;
   gap: 6px;

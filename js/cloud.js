@@ -20,6 +20,7 @@
     lancamentos: 'porcos_lancamentos',
     lancamento_tipos: 'porcos_lancamento_tipos',
     vendas_pedidos: 'porcos_vendas_pedidos',
+    vendas_clientes: 'porcos_vendas_clientes',
     racoes: 'porcos_racoes',
     documentos: 'porcos_documentos',
   };
@@ -130,6 +131,23 @@
       const keys = Object.keys(TABLES);
       const lists = await Promise.all(keys.map((k) => selectAll(TABLES[k], grupoId)));
       return Object.fromEntries(keys.map((k, i) => [k, lists[i]]));
+    },
+
+    async loadTable(kind, grupoId) {
+      return selectAll(TABLES[kind], grupoId);
+    },
+
+    async upsert(kind, rows, onConflict, grupoId) {
+      const payload = grupoId ? rows.map((r) => ({ ...r, grupo_id: r.grupo_id || grupoId })) : rows;
+      return check(await client.from(TABLES[kind]).upsert(payload, { onConflict }).select());
+    },
+
+    async removeWhere(kind, filters) {
+      let query = client.from(TABLES[kind]).delete();
+      Object.entries(filters || {}).forEach(([k, v]) => {
+        query = query.eq(k, v);
+      });
+      check(await query);
     },
 
     async insert(kind, rows, grupoId) {

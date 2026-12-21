@@ -148,7 +148,7 @@
 
   // ---------- Estado ----------
 
-  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], lancamento_tipos: [], vendas_pedidos: [], racoes: [], documentos: [] });
+  const emptyDb = () => ({ animais: [], gestacoes: [], produtos: [], aplicacoes: [], abates: [], lancamentos: [], lancamento_tipos: [], vendas_pedidos: [], vendas_clientes: [], racoes: [], documentos: [] });
 
   let user = null;
   let papel = null;
@@ -1581,37 +1581,109 @@
     } catch (e) {}
   }
 
-  function carregarClientesVenda() {
+  let tvSyncListener = null;
+  let tvUltimoSync = { estado: 'idle', texto: '' };
+
+  function setTvSyncStatus(estado, texto) {
+    tvUltimoSync = { estado, texto };
+    if (typeof tvSyncListener === 'function') tvSyncListener(tvUltimoSync);
+  }
+
+  function limparClientesLista(clientes) {
+    return [...new Map(
+      (clientes || [])
+        .map((c) => String(c || '').trim())
+        .filter((c) => c.length >= 2)
+        .map((c) => [c.toLowerCase(), c])
+    ).values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }
+
+  function lerClientesCacheLocal() {
     try {
       const raw = JSON.parse(localStorage.getItem(tvClientesKey()) || 'null');
-      if (Array.isArray(raw)) {
-        const vistos = new Set();
-        return raw
-          .map((c) => String(c || '').trim())
-          .filter((c) => {
-            const k = c.toLowerCase();
-            if (c.length < 2 || vistos.has(k)) return false;
-            vistos.add(k);
-            return true;
-          })
-          .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-      }
+      if (Array.isArray(raw)) return limparClientesLista(raw);
     } catch (e) {}
     return [];
   }
 
-  function salvarClientesVenda(clientes) {
+  function gravarClientesCacheLocal(limpos) {
     try {
-      const limpos = [...new Map(
-        (clientes || [])
-          .map((c) => String(c || '').trim())
-          .filter((c) => c.length >= 2)
-          .map((c) => [c.toLowerCase(), c])
-      ).values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-      localStorage.setItem(tvClientesKey(), JSON.stringify(limpos));
+      localStorage.setItem(tvClientesKey(), JSON.stringify(limpos || []));
+    } catch (e) {}
+  }
+
+  function carregarClientesVenda() {
+    const remotos = (db.vendas_clientes || [])
+      .map((r) => (r && r.nome ? String(r.nome).trim() : ''))
+      .filter((c) => c.length >= 2);
+    if (remotos.length) {
+      const limpos = limparClientesLista(remotos);
+      gravarClientesCacheLocal(limpos);
       return limpos;
-    } catch (e) {
-      return clientes || [];
+    }
+    return lerClientesCacheLocal();
+  }
+
+  function salvarClientesVenda(clientes) {
+    const limpos = limparClientesLista(clientes);
+    gravarClientesCacheLocal(limpos);
+    return limpos;
+  }
+
+  async function sincronizarClienteVendaNuvem(nome) {
+    const limpo = String(nome || '').trim();
+    if (limpo.length < 2) return false;
+    if (!Array.isArray(db.vendas_clientes)) db.vendas_clientes = [];
+    const chave = limpo.toLowerCase();
+    const existente = db.vendas_clientes.find((r) => r && ((r.nome_chave || '').toLowerCase() === chave || String(r.nome || '').trim().toLowerCase() === chave));
+    if (!existente) {
+      db.vendas_clientes.push({ id: null, grupo_id: grupoAtivo ? grupoAtivo.id : null, nome: limpo, nome_chave: chave });
+    }
+    salvarClientesVenda([...carregarClientesVenda(), limpo]);
+
+    if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache') return false;
+    if (!navigator.onLine) {
+      setTvSyncStatus('warn', 'Offline (cliente salvo localmente)');
+      return false;
+    }
+
+    setTvSyncStatus('warn', 'Salvando cliente na nuvem…');
+    try {
+      const res = await Cloud.upsert('vendas_clientes', [{ grupo_id: grupoAtivo.id, nome: limpo, nome_chave: chave }], 'grupo_id,nome_chave', grupoAtivo.id);
+      const salvo = Array.isArray(res) ? res[0] : res;
+      if (salvo) {
+        db.vendas_clientes = [
+          ...db.vendas_clientes.filter((r) => r && (r.nome_chave || String(r.nome || '').trim().toLowerCase()) !== chave),
+          salvo,
+        ];
+        saveCache();
+      }
+      setTvSyncStatus('ok', 'Salvo na nuvem');
+      return true;
+    } catch (err) {
+      const motivo = errMsg(err);
+      setTvSyncStatus('err', `Erro ao salvar: ${motivo}`);
+      toast(`Erro ao salvar cliente: ${motivo}`);
+      return false;
+    }
+  }
+
+  async function removerClienteVendaNuvem(nome) {
+    const chave = String(nome || '').trim().toLowerCase();
+    if (!chave) return;
+    db.vendas_clientes = (db.vendas_clientes || []).filter((r) => r && (r.nome_chave || String(r.nome || '').trim().toLowerCase()) !== chave);
+    salvarClientesVenda(lerClientesCacheLocal().filter((c) => c.toLowerCase() !== chave));
+    saveCache();
+
+    if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache' || !navigator.onLine) return;
+    setTvSyncStatus('warn', 'Sincronizando…');
+    try {
+      await Cloud.removeWhere('vendas_clientes', { grupo_id: grupoAtivo.id, nome_chave: chave });
+      setTvSyncStatus('ok', 'Salvo na nuvem');
+    } catch (err) {
+      const motivo = errMsg(err);
+      setTvSyncStatus('err', `Erro ao salvar: ${motivo}`);
+      toast(`Erro ao remover cliente: ${motivo}`);
     }
   }
 
@@ -1640,9 +1712,13 @@
   function lerStoragePedidos(key) {
     try {
       const parsed = JSON.parse(localStorage.getItem(key) || 'null');
-      if (Array.isArray(parsed)) return { updatedAt: 0, pedidos: normalizarPedidosLista(parsed) };
+      if (Array.isArray(parsed)) return { updatedAt: 0, pendingSync: false, pedidos: normalizarPedidosLista(parsed) };
       if (parsed && Array.isArray(parsed.pedidos)) {
-        return { updatedAt: Number(parsed.updatedAt || 0), pedidos: normalizarPedidosLista(parsed.pedidos) };
+        return {
+          updatedAt: Number(parsed.updatedAt || 0),
+          pendingSync: !!parsed.pendingSync,
+          pedidos: normalizarPedidosLista(parsed.pedidos),
+        };
       }
     } catch (e) {}
     return null;
@@ -1650,38 +1726,37 @@
 
   function mesclarVendasLocais() {
     if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
+    if (!Array.isArray(db.vendas_clientes)) db.vendas_clientes = [];
     const gid = grupoAtivo ? grupoAtivo.id : 'padrao';
     const prefix = `porcos:vendas_pedidos_origem:${gid}:`;
     const porOrigem = new Map();
 
+    // Banco (Supabase) é a fonte da verdade
     db.vendas_pedidos.forEach((row) => {
       if (!row || !row.origem) return;
       const lista = normalizarPedidosLista(row.pedidos);
       const ts = row.atualizado_em ? Date.parse(row.atualizado_em) || 0 : 0;
-      porOrigem.set(row.origem, { row, pedidos: lista, updatedAt: ts });
+      porOrigem.set(row.origem, { row, pedidos: lista, updatedAt: ts, pendingSync: false });
     });
 
+    // Apenas edições locais pendentes de envio mais recentes sobrescrevem temporariamente até subir para o banco
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith(prefix)) continue;
         const origem = k.slice(prefix.length);
         const local = lerStoragePedidos(k);
-        if (!local) continue;
+        if (!local || !local.pendingSync) continue;
         const remoto = porOrigem.get(origem);
-        if (!remoto) {
-          if (local.pedidos.length) {
-            porOrigem.set(origem, { row: null, pedidos: local.pedidos, updatedAt: local.updatedAt });
-          }
-        } else if (local.pedidos.length && (!remoto.pedidos.length || local.updatedAt > remoto.updatedAt)) {
-          porOrigem.set(origem, { row: remoto.row, pedidos: local.pedidos, updatedAt: local.updatedAt });
+        if (!remoto || local.updatedAt > remoto.updatedAt) {
+          porOrigem.set(origem, { row: remoto ? remoto.row : null, pedidos: local.pedidos, updatedAt: local.updatedAt, pendingSync: true });
         }
       }
     } catch (e) {}
 
     for (const [origem, info] of porOrigem.entries()) {
       try {
-        localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: info.updatedAt, pedidos: info.pedidos }));
+        localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: info.updatedAt, pendingSync: !!info.pendingSync, pedidos: info.pedidos }));
       } catch (e) {}
       const existente = db.vendas_pedidos.find((r) => r.origem === origem);
       if (existente) {
@@ -1690,28 +1765,43 @@
         db.vendas_pedidos.push({ id: null, origem, pedidos: info.pedidos, atualizado_em: new Date(info.updatedAt || Date.now()).toISOString() });
       }
     }
+
+    // Reconcilia cache local de clientes com o que veio do banco
+    const remotosCli = limparClientesLista(db.vendas_clientes.map((r) => r && r.nome).filter(Boolean));
+    if (remotosCli.length) gravarClientesCacheLocal(remotosCli);
   }
 
   let syncVendasTimers = new Map();
 
   async function sincronizarVendasNuvem(origem, pedidos) {
-    if (!grupoAtivo || !navigator.onLine) return;
+    if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache') return false;
+    if (!navigator.onLine) {
+      setTvSyncStatus('warn', 'Offline (salvo localmente)');
+      return false;
+    }
     if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
     const lista = normalizarPedidosLista(pedidos);
-    const existente = db.vendas_pedidos.find((r) => r.origem === origem && r.id);
+    setTvSyncStatus('warn', 'Salvando na nuvem…');
     try {
-      if (existente && existente.id) {
-        const r = await Cloud.update('vendas_pedidos', existente.id, { pedidos: lista });
-        db.vendas_pedidos = db.vendas_pedidos.map((x) => (x.id === existente.id ? r : x));
-      } else if (lista.length) {
-        const [r] = await Cloud.insert('vendas_pedidos', [{ origem, pedidos: lista, grupo_id: grupoAtivo.id }], grupoAtivo.id);
-        const semId = db.vendas_pedidos.findIndex((x) => x.origem === origem);
-        if (semId >= 0) db.vendas_pedidos[semId] = r;
-        else db.vendas_pedidos.push(r);
+      const res = await Cloud.upsert('vendas_pedidos', [{ grupo_id: grupoAtivo.id, origem, pedidos: lista }], 'grupo_id,origem', grupoAtivo.id);
+      const salvo = Array.isArray(res) ? res[0] : res;
+      if (salvo) {
+        const idx = db.vendas_pedidos.findIndex((x) => x && x.origem === origem);
+        if (idx >= 0) db.vendas_pedidos[idx] = salvo;
+        else db.vendas_pedidos.push(salvo);
+        const ts = salvo.atualizado_em ? Date.parse(salvo.atualizado_em) || Date.now() : Date.now();
+        try {
+          localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: ts, pendingSync: false, pedidos: lista }));
+        } catch (e) {}
       }
       saveCache();
+      setTvSyncStatus('ok', 'Salvo na nuvem');
+      return true;
     } catch (err) {
-      // Silencioso caso a tabela ainda não tenha sido criada no Supabase ou falte rede
+      const motivo = errMsg(err);
+      setTvSyncStatus('err', `Erro ao salvar: ${motivo}`);
+      toast(`Erro ao salvar pedidos: ${motivo}`);
+      return false;
     }
   }
 
@@ -1720,18 +1810,23 @@
     const rowDb = (db.vendas_pedidos || []).find((r) => r && r.origem === origem);
     const remoto = rowDb ? { updatedAt: rowDb.atualizado_em ? Date.parse(rowDb.atualizado_em) || 0 : 0, pedidos: normalizarPedidosLista(rowDb.pedidos) } : null;
 
-    if (remoto && remoto.pedidos.length && (!local || !local.pedidos.length || remoto.updatedAt > local.updatedAt)) {
+    if (local && local.pendingSync && (!remoto || local.updatedAt > remoto.updatedAt)) {
+      return local.pedidos;
+    }
+    if (remoto) {
+      try {
+        localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: remoto.updatedAt, pendingSync: false, pedidos: remoto.pedidos }));
+      } catch (e) {}
       return remoto.pedidos;
     }
     if (local && local.pedidos.length) return local.pedidos;
-    if (remoto) return remoto.pedidos;
 
     try {
       // Migração transparente da lista anterior sem origem específica
       const legadoRaw = JSON.parse(localStorage.getItem(tvPedidosBaseKey()) || 'null');
       if (Array.isArray(legadoRaw) && legadoRaw.length) {
         const migrado = normalizarPedidosLista(legadoRaw);
-        salvarPedidosVenda(origem, migrado);
+        salvarPedidosVenda(origem, migrado, true);
         localStorage.removeItem(tvPedidosBaseKey());
         return migrado;
       }
@@ -1742,7 +1837,7 @@
           const antigo = JSON.parse(localStorage.getItem(k) || 'null');
           if (Array.isArray(antigo) && antigo.length) {
             const migrado = normalizarPedidosLista(antigo);
-            salvarPedidosVenda(origem, migrado);
+            salvarPedidosVenda(origem, migrado, true);
             return migrado;
           }
         }
@@ -1755,7 +1850,7 @@
     const lista = normalizarPedidosLista(pedidos);
     const agora = Date.now();
     try {
-      localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: agora, pedidos: lista }));
+      localStorage.setItem(tvPedidosKey(origem), JSON.stringify({ updatedAt: agora, pendingSync: true, pedidos: lista }));
     } catch (e) {}
 
     if (!Array.isArray(db.vendas_pedidos)) db.vendas_pedidos = [];
@@ -1772,6 +1867,7 @@
       syncVendasTimers.delete(origem);
       sincronizarVendasNuvem(origem, lista);
     } else {
+      setTvSyncStatus('warn', 'Alteração pendente…');
       syncVendasTimers.set(origem, setTimeout(() => {
         syncVendasTimers.delete(origem);
         sincronizarVendasNuvem(origem, lista);
@@ -1896,15 +1992,17 @@
 
     function adicionarClienteSalvo(nome) {
       const limpo = String(nome || '').trim();
-      if (!limpo) return false;
+      if (limpo.length < 2) return false;
       if (clienteJaSalvo(limpo)) return false;
       clientesSalvos = salvarClientesVenda([...clientesSalvos, limpo]);
+      sincronizarClienteVendaNuvem(limpo);
       return true;
     }
 
     function removerClienteSalvo(nome) {
       const k = String(nome || '').trim().toLowerCase();
       clientesSalvos = salvarClientesVenda(clientesSalvos.filter((c) => c.toLowerCase() !== k));
+      removerClienteVendaNuvem(nome);
     }
 
     function calcularResumo() {
@@ -2154,6 +2252,10 @@
               <button type="button" class="btn small" data-tv-act="preview">${ICON.eye} Pré-visualizar PDF</button>
               <button type="button" class="btn small primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
             </div>
+          </div>
+          <div class="tv-sync-row">
+            <span class="tv-sync-status ${esc(tvUltimoSync.estado || 'idle')}" id="tvSyncStatus">${esc(tvUltimoSync.texto || (navigator.onLine ? 'Sincronizado com a nuvem' : 'Offline (salvo localmente)'))}</span>
+            <button type="button" class="btn small ghost" data-tv-act="refresh-nuvem">${ICON.sync} Atualizar</button>
           </div>
           <p class="form-error tv-top-aviso" id="tvAviso" hidden></p>
         </div>
@@ -2705,6 +2807,8 @@
         pedidos = pedidos.filter((p) => p.id !== btn.dataset.id);
         salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
+      } else if (act === 'refresh-nuvem') {
+        revalidarVendasDoBanco(true);
       } else if (act === 'preview') {
         abrirPrevisualizacaoPdf();
       } else if (act === 'gerar') {
@@ -2737,8 +2841,51 @@
       };
     }
 
+    async function revalidarVendasDoBanco(mostrarToast = false) {
+      if (!grupoAtivo || !grupoAtivo.id || grupoAtivo.id === 'cache' || !navigator.onLine) return;
+      setTvSyncStatus('warn', 'Sincronizando com a nuvem…');
+      try {
+        const [remotoPedidos, remotoClientes] = await Promise.all([
+          Cloud.loadTable('vendas_pedidos', grupoAtivo.id),
+          Cloud.loadTable('vendas_clientes', grupoAtivo.id),
+        ]);
+        db.vendas_pedidos = Array.isArray(remotoPedidos) ? remotoPedidos : [];
+        db.vendas_clientes = Array.isArray(remotoClientes) ? remotoClientes : [];
+        mesclarVendasLocais();
+        saveCache();
+
+        const clientesBanco = carregarClientesVenda();
+        const pedidosBanco = carregarPedidosVenda(origemAtual);
+        const mudouClientes = JSON.stringify(clientesBanco) !== JSON.stringify(clientesSalvos);
+        const mudouPedidos = JSON.stringify(pedidosBanco) !== JSON.stringify(pedidos);
+
+        if (mudouClientes || mudouPedidos) {
+          clientesSalvos = clientesBanco;
+          pedidos = pedidosBanco;
+          const ativo = document.activeElement;
+          const editandoAgora = ativo && body.contains(ativo) && (ativo.tagName === 'INPUT' || ativo.tagName === 'TEXTAREA');
+          if (!editandoAgora) renderModal();
+          else renderClientesUi();
+        }
+        setTvSyncStatus('ok', 'Salvo na nuvem');
+        if (mostrarToast) toast('Clientes e pedidos atualizados');
+      } catch (err) {
+        const motivo = errMsg(err);
+        setTvSyncStatus('err', `Erro ao sincronizar: ${motivo}`);
+        if (mostrarToast) toast(`Erro ao sincronizar: ${motivo}`);
+      }
+    }
+
+    tvSyncListener = (st) => {
+      const el = $('#tvSyncStatus', body);
+      if (!el) return;
+      el.className = `tv-sync-status ${st.estado || 'idle'}`;
+      el.textContent = st.texto || '';
+    };
+
     renderModal();
     dlgVendas.showModal();
+    revalidarVendasDoBanco(false);
   }
 
   // ---------- SOS Suínos (Documentos e Apoio ao Manejo) ----------
@@ -6273,12 +6420,16 @@
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     }
-    // Ao voltar para o site, busca o que outras pessoas mudaram
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && user && papel && Date.now() - loadedAt > 60000 && !dlg.open) {
+    // Ao voltar para o site ou focar a janela, busca o que foi alterado em outro dispositivo
+    const revalidarAoFocar = () => {
+      if (user && papel && Date.now() - loadedAt > 8000 && !dlg.open) {
         reload(true).catch(() => {});
       }
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') revalidarAoFocar();
     });
+    window.addEventListener('focus', revalidarAoFocar);
     window.addEventListener('online', () => { if (offline && user) start(); });
   }
 
