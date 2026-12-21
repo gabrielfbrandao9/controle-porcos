@@ -1971,50 +1971,59 @@
 
     const abatesOrdenados = sortByDate(db.abates || [], 'data', true);
     const abatePadrao = abatesOrdenados.find((a) => partesAbate(a).length > 0) || abatesOrdenados[0] || null;
-    const animaisPlantel = sortAnimais((db.animais || []).filter(noPlantel));
+    const animaisComAbateIds = new Set(abatesOrdenados.map((ab) => ab.animal_id).filter(Boolean));
+    const animaisAbatidosSemRegistro = sortByDate(
+      (db.animais || []).filter((a) => a && a.saida_motivo === 'abate' && !animaisComAbateIds.has(a.id)),
+      'saida_data',
+      true
+    );
 
     function opcoesOrigem() {
       const opts = [];
       abatesOrdenados.forEach((ab) => {
         const a = ab.animal_id ? animal(ab.animal_id) : null;
-        const nomeAnim = a ? `${padronizarNomeAnimal(a.nome, a.categoria)}${CATEGORIAS[a.categoria] ? ` (${CATEGORIAS[a.categoria]})` : ''}` : 'Abate avulso';
+        const nomeAnim = a
+          ? `${padronizarNomeAnimal(a.nome, a.categoria)}${CATEGORIAS[a.categoria] ? ` (${CATEGORIAS[a.categoria]})` : ''}`
+          : 'Abate avulso';
         opts.push({
           key: `abate:${ab.id}`,
-          label: `Abate · ${nomeAnim}${ab.data ? ` · ${fmtDate(ab.data)}` : ''}`,
+          label: `${nomeAnim}${ab.data ? ` · ${fmtDate(ab.data)}` : ''}`,
           abate: ab,
           animal: a,
         });
       });
-      animaisPlantel.forEach((a) => {
+      animaisAbatidosSemRegistro.forEach((a) => {
         const nome = padronizarNomeAnimal(a.nome, a.categoria);
-        const cat = CATEGORIAS[a.categoria] || '';
+        const cat = CATEGORIAS[a.categoria] ? ` (${CATEGORIAS[a.categoria]})` : '';
         opts.push({
           key: `animal:${a.id}`,
-          label: `Animal · ${nome}${cat ? ` (${cat})` : ''}`,
+          label: `${nome}${cat}${a.saida_data ? ` · ${fmtDate(a.saida_data)}` : ''}`,
           abate: null,
           animal: a,
         });
       });
-      opts.push({ key: 'geral', label: 'Geral (sem animal/abate vinculado)', abate: null, animal: null });
       return opts;
     }
 
     const listaOrigens = opcoesOrigem();
+    const temOrigemValida = listaOrigens.length > 0;
     let origemSalva = '';
     try { origemSalva = localStorage.getItem(tvOrigemKey()) || ''; } catch (e) {}
-    let origemAtual = listaOrigens.some((o) => o.key === origemSalva)
-      ? origemSalva
-      : (abatePadrao ? `abate:${abatePadrao.id}` : (listaOrigens[0] ? listaOrigens[0].key : 'geral'));
+    let origemAtual = temOrigemValida
+      ? (listaOrigens.some((o) => o.key === origemSalva)
+        ? origemSalva
+        : (abatePadrao ? `abate:${abatePadrao.id}` : listaOrigens[0].key))
+      : '';
 
     const tinhaCortesSalvos = !!localStorage.getItem(tvCortesKey());
     let cortes = carregarCortesVenda();
     let clientesSalvos = carregarClientesVenda();
-    let pedidos = carregarPedidosVenda(origemAtual);
+    let pedidos = temOrigemValida ? carregarPedidosVenda(origemAtual) : [];
     let orientEscolha = 'auto';
     let ultimoOrientAuto = 'portrait';
 
     function obterOrigemInfo() {
-      return listaOrigens.find((o) => o.key === origemAtual) || { key: 'geral', label: 'Geral', abate: null, animal: null };
+      return listaOrigens.find((o) => o.key === origemAtual) || { key: '', label: 'Nenhum animal abatido encontrado', abate: null, animal: null };
     }
 
     function aplicarPrecosDeAbate(ab) {
@@ -2254,8 +2263,10 @@
         </div>
       `).join('');
 
-      const pedidosHtml = pedidos.length
-        ? pedidos.map((p, idx) => {
+      const pedidosHtml = !temOrigemValida
+        ? '<div class="tv-empty-pedidos"><p class="muted"><strong>Nenhum animal abatido encontrado.</strong><br>Registre um abate em Finanças para lançar e gerar pedidos de venda.</p></div>'
+        : (pedidos.length
+          ? pedidos.map((p, idx) => {
           const temObs = !!String(p.obs || '').trim();
           const obsAberta = temObs || !!p._obsAberta;
           return `
@@ -2296,7 +2307,7 @@
           </div>
         `;
         }).join('')
-        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
+          : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em <strong>+ Adicionar pedido</strong> abaixo.</p></div>');
 
       const origemInfo = obterOrigemInfo();
       const resumoAbateOrigem = origemInfo.abate && partesAbate(origemInfo.abate).length
@@ -2309,8 +2320,8 @@
             <div class="tv-resumo-live" id="tvResumoLive"></div>
             <div class="tv-footer-btns">
               <button type="button" class="btn small" data-tv-act="fechar">Cancelar</button>
-              <button type="button" class="btn small" data-tv-act="preview" aria-label="Pré-visualizar PDF">${ICON.eye} Pré-visualizar</button>
-              <button type="button" class="btn small primary" data-tv-act="gerar" aria-label="Gerar Tabela / PDF">${ICON.fileText} Gerar PDF</button>
+              <button type="button" class="btn small" data-tv-act="preview" aria-label="Pré-visualizar PDF"${temOrigemValida ? '' : ' disabled'}>${ICON.eye} Pré-visualizar</button>
+              <button type="button" class="btn small primary" data-tv-act="gerar" aria-label="Gerar Tabela / PDF"${temOrigemValida ? '' : ' disabled'}>${ICON.fileText} Gerar PDF</button>
             </div>
           </div>
           <p class="form-error tv-top-aviso" id="tvAviso" hidden></p>
@@ -2319,8 +2330,10 @@
         <div class="tv-origem-box">
           <label class="tv-field-inline">
             <span>Animal / Abate de origem</span>
-            <select id="tvOrigemSel" aria-label="Animal ou abate de origem">
-              ${listaOrigens.map((o) => `<option value="${esc(o.key)}"${o.key === origemAtual ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+            <select id="tvOrigemSel" aria-label="Animal ou abate de origem"${temOrigemValida ? '' : ' disabled'}>
+              ${temOrigemValida
+                ? listaOrigens.map((o) => `<option value="${esc(o.key)}"${o.key === origemAtual ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+                : '<option value="">Nenhum animal abatido encontrado</option>'}
             </select>
           </label>
           ${resumoAbateOrigem}
@@ -2363,7 +2376,7 @@
             ${pedidosHtml}
           </div>
           <div class="tv-add-pedido-bottom">
-            <button type="button" class="btn tv-add-pedido-btn" data-tv-act="add-pedido">${ICON.plus} Adicionar pedido</button>
+            <button type="button" class="btn tv-add-pedido-btn" data-tv-act="add-pedido"${temOrigemValida ? '' : ' disabled'}>${ICON.plus} Adicionar pedido</button>
           </div>
         </div>
       `;
@@ -2373,6 +2386,12 @@
     }
 
     function montarDocumentoImpressao() {
+      if (!temOrigemValida || !origemAtual) {
+        const msg = 'Nenhum animal abatido encontrado para gerar o documento.';
+        mostrarAviso(msg);
+        toast(msg);
+        return null;
+      }
       const resumo = calcularResumo();
       const { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral } = resumo;
       if (!pedidosValidos.length || !cortesVendidos.length) {
@@ -3054,6 +3073,10 @@
         toast('Cortes e preços padrão restaurados.');
         renderModal();
       } else if (act === 'add-pedido') {
+        if (!temOrigemValida || !origemAtual) {
+          toast('Nenhum animal abatido encontrado.');
+          return;
+        }
         const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         pedidos.push({ id: novoId, cliente: '', obs: '', sep: false, pago: false, selecionados: [], itens: {} });
         salvarPedidosVenda(origemAtual, pedidos);
