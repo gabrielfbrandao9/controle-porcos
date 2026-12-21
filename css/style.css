@@ -2419,44 +2419,114 @@ dialog.vendas-dialog[open] { display: flex; }
   background: var(--danger-bg);
 }
 
-.tv-pedido-cli-wrap {
+.tv-combobox {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
 }
-.tv-save-cli-btn[hidden] { display: none; }
-.tv-save-cli-btn {
-  flex-shrink: 0;
-  padding: 4px 8px;
+.tv-combobox .tv-pedido-cliente {
+  padding-right: 28px;
+}
+.tv-combo-toggle {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
   font-size: 0.78rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.tv-combo-toggle:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.tv-combo-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  max-height: 190px;
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  padding: 4px;
+  box-sizing: border-box;
+}
+.tv-combo-menu[hidden] { display: none; }
+.tv-combo-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.1s ease;
+}
+.tv-combo-opt:hover,
+.tv-combo-opt.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tv-combo-opt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-combo-empty {
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
+.tv-pedido-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
 .tv-pedido-status {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .tv-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 4px;
+  padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.74rem;
   font-weight: 600;
+  min-height: 26px;
   cursor: pointer;
   user-select: none;
   transition: all 0.12s ease;
 }
 .tv-status-pill input {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -2474,6 +2544,34 @@ dialog.vendas-dialog[open] { display: flex; }
 .tv-status-pill.on.pago input {
   accent-color: var(--ok);
 }
+
+.tv-meta-corte-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.tv-all-cortes-tag {
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+.tv-obs-toggle {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 600 0.74rem var(--sans);
+  cursor: pointer;
+}
+.tv-obs-toggle.on,
+.tv-obs-toggle.filled {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.tv-pedido-obs-wrap[hidden] { display: none; }
 
 .tv-cortes-details {
   border: 1px solid var(--line);
@@ -2573,76 +2671,85 @@ dialog.vendas-dialog[open] { display: flex; }
 .tv-pedidos-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 .tv-empty-pedidos {
   border: 1px dashed var(--line-strong);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 10px;
+  padding: 12px;
   text-align: center;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
 }
 
 .tv-pedido-card {
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border-radius: 10px;
+  padding: 7px 9px;
   background: var(--surface);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 .tv-pedido-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .tv-pedido-num {
   font-family: var(--display);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   color: var(--muted);
-  min-width: 24px;
+  min-width: 18px;
 }
 .tv-pedido-cliente {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 5px 10px;
+  min-height: 32px;
+  padding: 3px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 600;
+  box-sizing: border-box;
 }
 .tv-pedido-sub {
   font-family: var(--display);
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   color: var(--accent);
   white-space: nowrap;
+}
+.tv-pedido-head .tv-del-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 1.05rem;
 }
 
 .tv-pedido-cortes-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+}
+.tv-pedido-cortes-box:empty {
+  display: none;
 }
 .tv-selected-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .tv-selected-item {
   display: grid;
-  grid-template-columns: 1fr 96px 32px;
-  gap: 6px;
+  grid-template-columns: 1fr 78px 26px;
+  gap: 5px;
   align-items: center;
 }
 .tv-selected-name {
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--ink);
   min-width: 0;
@@ -2656,49 +2763,46 @@ dialog.vendas-dialog[open] { display: flex; }
 }
 .tv-selected-item input {
   width: 100%;
-  min-height: 34px;
-  padding: 4px 8px;
+  min-height: 28px;
+  padding: 2px 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   text-align: right;
   box-sizing: border-box;
 }
 .tv-selected-rm {
-  width: 32px;
-  height: 32px;
-  font-size: 1.15rem;
-}
-.tv-add-corte-wrap {
-  display: flex;
+  width: 26px;
+  height: 26px;
+  font-size: 1rem;
 }
 .tv-add-corte-sel {
   width: 100%;
-  min-height: 36px;
-  padding: 5px 10px;
+  min-height: 28px;
+  padding: 2px 8px;
   border: 1px dashed var(--line-strong);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 0.78rem;
   cursor: pointer;
   box-sizing: border-box;
 }
 
 .tv-pedido-obs {
   width: 100%;
-  min-height: 32px;
-  padding: 4px 9px;
+  min-height: 28px;
+  padding: 2px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   box-sizing: border-box;
 }
 .tv-pedido-obs::placeholder {
@@ -2858,6 +2962,28 @@ dialog.vendas-dialog[open] { display: flex; }
   background: rgba(34, 197, 94, 0.16);
   border-color: rgba(34, 197, 94, 0.55);
   color: #86efac;
+}
+:root:not([data-theme='light']) .tv-combo-menu,
+.dark .tv-combo-menu {
+  background: #0a0a0a;
+  border-color: #242424;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.92);
+}
+:root:not([data-theme='light']) .tv-combo-opt:hover,
+:root:not([data-theme='light']) .tv-combo-opt.active,
+.dark .tv-combo-opt:hover,
+.dark .tv-combo-opt.active {
+  background: #171717;
+  color: var(--accent);
+}
+:root:not([data-theme='light']) .tv-obs-toggle,
+.dark .tv-obs-toggle {
+  background: #121212;
+  border-color: #262626;
+}
+:root:not([data-theme='light']) .tv-add-corte-sel,
+.dark .tv-add-corte-sel {
+  color-scheme: dark;
 }
 :root:not([data-theme='light']) .tv-footer,
 .dark .tv-footer {

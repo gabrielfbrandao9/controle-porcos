@@ -1814,13 +1814,66 @@
       if (pedidosValidos.length && cortesVendidos.length) mostrarAviso('');
     }
 
+    let autoSaveTimers = new Map();
+
+    const normalizarBuscaCli = (s) => String(s || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().trim();
+
+    function autoSalvarCliente(nome) {
+      const limpo = String(nome || '').trim();
+      if (limpo.length < 2) return false;
+      if (adicionarClienteSalvo(limpo)) {
+        renderClientesUi();
+        return true;
+      }
+      return false;
+    }
+
+    function agendarAutoSaveCliente(pedId, nome) {
+      if (autoSaveTimers.has(pedId)) clearTimeout(autoSaveTimers.get(pedId));
+      const t = setTimeout(() => {
+        autoSaveTimers.delete(pedId);
+        autoSalvarCliente(nome);
+      }, 550);
+      autoSaveTimers.set(pedId, t);
+    }
+
+    function fecharTodosCombobox(excetoWrap = null) {
+      $$('.tv-combo-menu', body).forEach((m) => {
+        if (!excetoWrap || !excetoWrap.contains(m)) m.hidden = true;
+      });
+    }
+
+    function atualizarComboboxMenu(wrap, filtroTxt) {
+      if (!wrap) return;
+      const menu = $('.tv-combo-menu', wrap);
+      if (!menu) return;
+      const q = normalizarBuscaCli(filtroTxt);
+      const filtrados = q
+        ? clientesSalvos.filter((c) => normalizarBuscaCli(c).includes(q))
+        : clientesSalvos;
+
+      if (!filtrados.length) {
+        menu.innerHTML = q
+          ? `<div class="tv-combo-empty">Novo cliente: <strong>${esc(filtroTxt.trim())}</strong> (salvo automaticamente)</div>`
+          : '<div class="tv-combo-empty">Nenhum cliente salvo ainda. Digite para salvar.</div>';
+        return;
+      }
+
+      menu.innerHTML = filtrados.map((c, idx) => {
+        const ativo = q ? normalizarBuscaCli(c) === q : idx === 0;
+        return `
+          <div class="tv-combo-opt${ativo ? ' active' : ''}" data-tv-combo-val="${esc(c)}" role="option" aria-selected="${ativo ? 'true' : 'false'}">
+            <span class="tv-combo-opt-name">${esc(c)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
     function renderClientesUi() {
       const chipsWrap = $('#tvClientesChips', body);
-      const datalist = $('#tvClientesDatalist', body);
       const resumo = $('#tvClientesResumo', body);
-      if (datalist) {
-        datalist.innerHTML = clientesSalvos.map((c) => `<option value="${esc(c)}">`).join('');
-      }
       if (resumo) {
         resumo.textContent = clientesSalvos.length
           ? plural(clientesSalvos.length, 'cliente salvo', 'clientes salvos')
@@ -1834,43 +1887,42 @@
                 <button type="button" class="tv-cliente-chip-del" data-tv-act="del-cliente-salvo" data-nome="${esc(c)}" aria-label="Remover ${esc(c)} dos salvos">×</button>
               </span>
             `).join('')
-          : '<span class="muted small">Adicione clientes acima ou clique em <strong>Salvar</strong> no pedido para reutilizar sempre.</span>';
+          : '<span class="muted small">Novos nomes digitados nos pedidos são salvos automaticamente aqui.</span>';
       }
-      pedidos.forEach((p) => {
-        const btn = $(`[data-tv-save-cli="${p.id}"]`, body);
-        if (btn) {
-          const nome = String(p.cliente || '').trim();
-          btn.hidden = !nome || clienteJaSalvo(nome);
+      $$('.tv-combobox', body).forEach((wrap) => {
+        const menu = $('.tv-combo-menu', wrap);
+        const inp = $('.tv-pedido-cliente', wrap);
+        if (menu && !menu.hidden && inp) {
+          atualizarComboboxMenu(wrap, inp.value);
         }
       });
     }
 
     function renderPedidoCortesHtml(p) {
       const selIds = (p.selecionados || []).filter((id) => cortes.some((c) => c.id === id));
-      const selecionadosHtml = selIds.length
-        ? `<div class="tv-selected-list">${selIds.map((cId) => {
-            const c = cortes.find((x) => x.id === cId);
-            if (!c) return '';
-            const val = p.itens && p.itens[c.id] != null ? p.itens[c.id] : '';
-            return `
-              <div class="tv-selected-item">
-                <span class="tv-selected-name">${esc(c.nome)} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></span>
-                <input type="text" inputmode="decimal" data-tv-qtd="${esc(p.id)}:${esc(c.id)}" value="${esc(typeof val === 'number' ? toInput(val) : val)}" placeholder="0" autocomplete="off" aria-label="Quantidade de ${esc(c.nome)}">
-                <button type="button" class="icon tv-selected-rm" data-tv-act="rm-item-pedido" data-ped="${esc(p.id)}" data-corte="${esc(c.id)}" aria-label="Remover ${esc(c.nome)}">×</button>
-              </div>
-            `;
-          }).join('')}</div>`
-        : '';
+      if (!selIds.length) return '';
+      return `<div class="tv-selected-list">${selIds.map((cId) => {
+        const c = cortes.find((x) => x.id === cId);
+        if (!c) return '';
+        const val = p.itens && p.itens[c.id] != null ? p.itens[c.id] : '';
+        return `
+          <div class="tv-selected-item">
+            <span class="tv-selected-name">${esc(c.nome)} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></span>
+            <input type="text" inputmode="decimal" data-tv-qtd="${esc(p.id)}:${esc(c.id)}" value="${esc(typeof val === 'number' ? toInput(val) : val)}" placeholder="0" autocomplete="off" aria-label="Quantidade de ${esc(c.nome)}">
+            <button type="button" class="icon tv-selected-rm" data-tv-act="rm-item-pedido" data-ped="${esc(p.id)}" data-corte="${esc(c.id)}" aria-label="Remover ${esc(c.nome)}">×</button>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
 
+    function renderSelectAddCorteHtml(p) {
+      const selIds = (p.selecionados || []).filter((id) => cortes.some((c) => c.id === id));
       const disponiveis = cortes.filter((c) => !selIds.includes(c.id));
-      const selectAddHtml = disponiveis.length
-        ? `<select class="tv-add-corte-sel" data-tv-add-corte="${esc(p.id)}" aria-label="Selecionar corte para o pedido">
-            <option value="">+ Selecionar corte…</option>
-            ${disponiveis.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)} (R$ ${esc(fmtPrecoTabela(c.preco))})</option>`).join('')}
-          </select>`
-        : '<span class="muted small">Todos os cortes adicionados.</span>';
-
-      return `${selecionadosHtml}<div class="tv-add-corte-wrap">${selectAddHtml}</div>`;
+      if (!disponiveis.length) return '<span class="tv-all-cortes-tag muted">Todos cortes</span>';
+      return `<select class="tv-add-corte-sel" data-tv-add-corte="${esc(p.id)}" aria-label="Adicionar corte ao pedido">
+        <option value="">+ Corte…</option>
+        ${disponiveis.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)} (R$ ${esc(fmtPrecoTabela(c.preco))})</option>`).join('')}
+      </select>`;
     }
 
     function renderModal() {
@@ -1897,49 +1949,57 @@
 
       const pedidosHtml = pedidos.length
         ? pedidos.map((p, idx) => {
-          const nomeLimpo = String(p.cliente || '').trim();
-          const mostrarSalvarCli = !!nomeLimpo && !clienteJaSalvo(nomeLimpo);
+          const temObs = !!String(p.obs || '').trim();
+          const obsAberta = temObs || !!p._obsAberta;
           return `
           <div class="tv-pedido-card" data-pedido-id="${esc(p.id)}">
             <div class="tv-pedido-head">
               <span class="tv-pedido-num">#${idx + 1}</span>
-              <div class="tv-pedido-cli-wrap">
-                <input type="text" class="tv-pedido-cliente" list="tvClientesDatalist" data-tv-cliente="${esc(p.id)}" value="${esc(p.cliente)}" placeholder="Nome do cliente" autocomplete="off" aria-label="Nome do cliente">
-                <button type="button" class="btn small ghost tv-save-cli-btn" data-tv-save-cli="${esc(p.id)}" data-tv-act="salvar-cli-pedido" data-id="${esc(p.id)}" title="Salvar cliente na lista rápida"${mostrarSalvarCli ? '' : ' hidden'}>Salvar</button>
+              <div class="tv-combobox" data-tv-combo="${esc(p.id)}">
+                <input type="text" class="tv-pedido-cliente" data-tv-cliente="${esc(p.id)}" value="${esc(p.cliente)}" placeholder="Cliente (busca ou digite)" autocomplete="off" aria-label="Nome do cliente">
+                <button type="button" class="tv-combo-toggle" data-tv-act="toggle-combo" data-id="${esc(p.id)}" aria-label="Abrir lista de clientes" tabindex="-1">▾</button>
+                <div class="tv-combo-menu" role="listbox" hidden></div>
               </div>
               <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
               <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
             </div>
-            <div class="tv-pedido-status">
-              <label class="tv-status-pill${p.sep ? ' on' : ''}">
-                <input type="checkbox" data-tv-sep="${esc(p.id)}"${p.sep ? ' checked' : ''}>
-                <span>Sep</span>
-              </label>
-              <label class="tv-status-pill${p.pago ? ' on pago' : ''}">
-                <input type="checkbox" data-tv-pago="${esc(p.id)}"${p.pago ? ' checked' : ''}>
-                <span>Pago</span>
-              </label>
+
+            <div class="tv-pedido-meta-row">
+              <div class="tv-pedido-status">
+                <label class="tv-status-pill${p.sep ? ' on' : ''}">
+                  <input type="checkbox" data-tv-sep="${esc(p.id)}"${p.sep ? ' checked' : ''}>
+                  <span>Sep</span>
+                </label>
+                <label class="tv-status-pill${p.pago ? ' on pago' : ''}">
+                  <input type="checkbox" data-tv-pago="${esc(p.id)}"${p.pago ? ' checked' : ''}>
+                  <span>Pago</span>
+                </label>
+              </div>
+              <div class="tv-meta-corte-wrap" data-tv-ped-sel-wrap="${esc(p.id)}">
+                ${renderSelectAddCorteHtml(p)}
+              </div>
+              <button type="button" class="tv-obs-toggle${obsAberta ? ' on' : ''}${temObs ? ' filled' : ''}" data-tv-act="toggle-obs" data-id="${esc(p.id)}" title="Adicionar observação">Obs</button>
             </div>
-            <div class="tv-pedido-cortes-box" data-tv-ped-cortes="${esc(p.id)}">
-              ${renderPedidoCortesHtml(p)}
+
+            <div class="tv-pedido-cortes-box" data-tv-ped-cortes="${esc(p.id)}">${renderPedidoCortesHtml(p)}</div>
+
+            <div class="tv-pedido-obs-wrap" data-tv-obs-wrap="${esc(p.id)}"${obsAberta ? '' : ' hidden'}>
+              <input type="text" class="tv-pedido-obs" data-tv-obs="${esc(p.id)}" value="${esc(p.obs || '')}" placeholder="Observação opcional…" autocomplete="off" aria-label="Observação do pedido">
             </div>
-            <input type="text" class="tv-pedido-obs" data-tv-obs="${esc(p.id)}" value="${esc(p.obs || '')}" placeholder="Observação opcional (ex.: entregar à tarde)" autocomplete="off" aria-label="Observação do pedido">
           </div>
         `;
         }).join('')
-        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em um cliente salvo ou em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
+        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
 
       body.innerHTML = `
-        <datalist id="tvClientesDatalist"></datalist>
-
-        <details class="tv-cortes-details" open>
+        <details class="tv-cortes-details">
           <summary>
             <span>Clientes salvos</span>
             <small class="muted" id="tvClientesResumo"></small>
           </summary>
           <div class="tv-cortes-panel">
             <div class="tv-cliente-add-row">
-              <input type="text" id="tvNovoClienteInput" placeholder="Nome do cliente para salvar" autocomplete="off" aria-label="Novo cliente">
+              <input type="text" id="tvNovoClienteInput" placeholder="Nome do cliente" autocomplete="off" aria-label="Novo cliente">
               <button type="button" class="btn small primary" data-tv-act="add-cliente-salvo">${ICON.plus} Salvar</button>
             </div>
             <div class="tv-clientes-chips" id="tvClientesChips"></div>
@@ -2085,10 +2145,12 @@
         if (p) {
           p.cliente = t.value;
           salvarPedidosVenda(pedidos);
-          const btn = $(`[data-tv-save-cli="${p.id}"]`, body);
-          if (btn) {
-            const nome = String(p.cliente || '').trim();
-            btn.hidden = !nome || clienteJaSalvo(nome);
+          agendarAutoSaveCliente(p.id, t.value);
+          const wrap = t.closest('.tv-combobox');
+          if (wrap) {
+            const menu = $('.tv-combo-menu', wrap);
+            atualizarComboboxMenu(wrap, t.value);
+            if (menu) menu.hidden = false;
           }
         }
         return;
@@ -2098,6 +2160,9 @@
         if (p) {
           p.obs = t.value;
           salvarPedidosVenda(pedidos);
+          const card = t.closest('.tv-pedido-card');
+          const obsBtn = card && $('[data-tv-act="toggle-obs"]', card);
+          if (obsBtn) obsBtn.classList.toggle('filled', !!String(p.obs || '').trim());
         }
         return;
       }
@@ -2150,6 +2215,42 @@
       }
     };
 
+    body.onfocusin = (e) => {
+      const t = e.target;
+      if (t.dataset.tvCliente) {
+        const wrap = t.closest('.tv-combobox');
+        fecharTodosCombobox(wrap);
+        if (wrap) {
+          atualizarComboboxMenu(wrap, t.value);
+          const menu = $('.tv-combo-menu', wrap);
+          if (menu) menu.hidden = false;
+        }
+      } else if (!t.closest('.tv-combobox')) {
+        fecharTodosCombobox();
+      }
+    };
+
+    body.onfocusout = (e) => {
+      const t = e.target;
+      if (t.dataset.tvCliente) {
+        const pedId = t.dataset.tvCliente;
+        if (autoSaveTimers.has(pedId)) {
+          clearTimeout(autoSaveTimers.get(pedId));
+          autoSaveTimers.delete(pedId);
+        }
+        autoSalvarCliente(t.value);
+        setTimeout(() => {
+          const wrap = t.closest('.tv-combobox');
+          if (!wrap) return;
+          const ativo = document.activeElement;
+          if (!ativo || !wrap.contains(ativo)) {
+            const menu = $('.tv-combo-menu', wrap);
+            if (menu) menu.hidden = true;
+          }
+        }, 120);
+      }
+    };
+
     body.onchange = (e) => {
       const t = e.target;
       if (t.dataset.tvAddCorte) {
@@ -2162,6 +2263,8 @@
           salvarPedidosVenda(pedidos);
           const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
           if (box) box.innerHTML = renderPedidoCortesHtml(p);
+          const selWrap = $(`[data-tv-ped-sel-wrap="${p.id}"]`, body);
+          if (selWrap) selWrap.innerHTML = renderSelectAddCorteHtml(p);
           atualizarTotaisAoVivo();
           const qtdInp = $(`[data-tv-qtd="${p.id}:${corteId}"]`, body);
           if (qtdInp) qtdInp.focus();
@@ -2199,15 +2302,85 @@
     };
 
     body.onkeydown = (e) => {
-      if (e.target.id === 'tvNovoClienteInput' && e.key === 'Enter') {
+      const t = e.target;
+      if (t.id === 'tvNovoClienteInput' && e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
         const btn = $('[data-tv-act="add-cliente-salvo"]', body);
         if (btn) btn.click();
+        return;
+      }
+      if (t.dataset.tvCliente) {
+        const wrap = t.closest('.tv-combobox');
+        const menu = wrap && $('.tv-combo-menu', wrap);
+        if (!menu || menu.hidden) return;
+        const opts = $$('.tv-combo-opt', menu);
+        if (!opts.length) {
+          if (e.key === 'Escape') menu.hidden = true;
+          return;
+        }
+        const curIdx = opts.findIndex((o) => o.classList.contains('active'));
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          const next = (curIdx + 1) % opts.length;
+          opts.forEach((o, i) => o.classList.toggle('active', i === next));
+          opts[next].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          const prev = (curIdx - 1 + opts.length) % opts.length;
+          opts.forEach((o, i) => o.classList.toggle('active', i === prev));
+          opts[prev].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') {
+          const chosen = opts[curIdx >= 0 ? curIdx : 0];
+          if (chosen) {
+            e.preventDefault();
+            e.stopPropagation();
+            const nome = chosen.dataset.tvComboVal || '';
+            const p = pedidos.find((x) => x.id === t.dataset.tvCliente);
+            if (p) {
+              p.cliente = nome;
+              t.value = nome;
+              salvarPedidosVenda(pedidos);
+            }
+            menu.hidden = true;
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          menu.hidden = true;
+        }
       }
     };
 
+    body.onmousedown = (e) => {
+      const opt = e.target.closest('.tv-combo-opt');
+      if (!opt) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = opt.closest('.tv-combobox');
+      const inp = wrap && $('.tv-pedido-cliente', wrap);
+      const menu = wrap && $('.tv-combo-menu', wrap);
+      const nome = opt.dataset.tvComboVal || '';
+      if (inp) {
+        inp.value = nome;
+        const p = pedidos.find((x) => x.id === inp.dataset.tvCliente);
+        if (p) {
+          p.cliente = nome;
+          salvarPedidosVenda(pedidos);
+        }
+      }
+      if (menu) menu.hidden = true;
+    };
+
     body.onclick = (e) => {
+      if (!e.target.closest('.tv-combobox')) fecharTodosCombobox();
+
+      const opt = e.target.closest('.tv-combo-opt');
+      if (opt) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
       const btn = e.target.closest('[data-tv-act]');
       if (!btn) return;
       e.preventDefault();
@@ -2215,6 +2388,32 @@
       const act = btn.dataset.tvAct;
       if (act === 'fechar') {
         dlgVendas.close();
+      } else if (act === 'toggle-combo') {
+        const wrap = btn.closest('.tv-combobox');
+        const menu = wrap && $('.tv-combo-menu', wrap);
+        const inp = wrap && $('.tv-pedido-cliente', wrap);
+        if (menu) {
+          const estavaOculto = menu.hidden;
+          fecharTodosCombobox(wrap);
+          if (estavaOculto) {
+            atualizarComboboxMenu(wrap, inp ? inp.value : '');
+            menu.hidden = false;
+            if (inp) inp.focus();
+          } else {
+            menu.hidden = true;
+          }
+        }
+      } else if (act === 'toggle-obs') {
+        const p = pedidos.find((x) => x.id === btn.dataset.id);
+        if (p) {
+          const obsWrap = $(`[data-tv-obs-wrap="${p.id}"]`, body);
+          const obsInp = obsWrap && $('[data-tv-obs]', obsWrap);
+          const abrir = obsWrap ? obsWrap.hidden : true;
+          p._obsAberta = abrir;
+          if (obsWrap) obsWrap.hidden = !abrir;
+          btn.classList.toggle('on', abrir || !!String(p.obs || '').trim());
+          if (abrir && obsInp) obsInp.focus();
+        }
       } else if (act === 'add-cliente-salvo') {
         const inp = $('#tvNovoClienteInput', body);
         const nome = inp ? inp.value.trim() : '';
@@ -2246,14 +2445,6 @@
           const selCorte = $(`[data-tv-add-corte="${novoId}"]`, body);
           if (selCorte) selCorte.focus();
         }
-      } else if (act === 'salvar-cli-pedido') {
-        const p = pedidos.find((x) => x.id === btn.dataset.id);
-        const nome = p ? String(p.cliente || '').trim() : '';
-        if (nome) {
-          adicionarClienteSalvo(nome);
-          renderClientesUi();
-          toast(`Cliente "${nome}" salvo.`);
-        }
       } else if (act === 'rm-item-pedido') {
         const pedId = btn.dataset.ped;
         const corteId = btn.dataset.corte;
@@ -2264,6 +2455,8 @@
           salvarPedidosVenda(pedidos);
           const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
           if (box) box.innerHTML = renderPedidoCortesHtml(p);
+          const selWrap = $(`[data-tv-ped-sel-wrap="${p.id}"]`, body);
+          if (selWrap) selWrap.innerHTML = renderSelectAddCorteHtml(p);
           atualizarTotaisAoVivo();
         }
       } else if (act === 'add-corte') {
