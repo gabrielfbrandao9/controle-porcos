@@ -2290,7 +2290,7 @@ dialog.vendas-dialog:not([open]) { display: none; }
 dialog.vendas-dialog[open] { display: flex; }
 
 .vendas-dialog-body {
-  padding: 16px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 18px calc(84px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
@@ -2625,6 +2625,104 @@ dialog.vendas-dialog[open] { display: flex; }
   white-space: nowrap;
 }
 
+.tv-pedido-cortes-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tv-selected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tv-selected-item {
+  display: grid;
+  grid-template-columns: 1fr 96px 32px;
+  gap: 6px;
+  align-items: center;
+}
+.tv-selected-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-selected-name small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.tv-selected-item input {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: right;
+  box-sizing: border-box;
+}
+.tv-selected-rm {
+  width: 32px;
+  height: 32px;
+  font-size: 1.15rem;
+}
+.tv-add-corte-wrap {
+  display: flex;
+}
+.tv-add-corte-sel {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.tv-pedido-obs {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  box-sizing: border-box;
+}
+.tv-pedido-obs::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.tv-add-pedido-bottom {
+  display: flex;
+  padding-top: 2px;
+}
+.tv-add-pedido-btn {
+  width: 100%;
+  border-style: dashed;
+}
+
+.tv-doc-obs {
+  font-size: 7.5pt;
+  font-weight: 400;
+  color: #333333;
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
 .tv-pedido-itens {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -2662,6 +2760,10 @@ dialog.vendas-dialog[open] { display: flex; }
 }
 .tv-item-box input:focus,
 .tv-pedido-cliente:focus,
+.tv-selected-item input:focus,
+.tv-add-corte-sel:focus,
+.tv-pedido-obs:focus,
+.tv-cliente-add-row input:focus,
 .tv-corte-nome:focus,
 .tv-field-inline input:focus,
 .tv-field-inline select:focus {
@@ -2694,7 +2796,7 @@ dialog.vendas-dialog[open] { display: flex; }
     grid-template-columns: 1fr;
   }
   .vendas-dialog-body {
-    padding: 12px 12px calc(22px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 12px calc(100px + env(safe-area-inset-bottom, 0px));
   }
   .tv-pedido-itens {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2722,6 +2824,9 @@ dialog.vendas-dialog[open] { display: flex; }
 :root:not([data-theme='light']) .tv-corte-nome,
 :root:not([data-theme='light']) .tv-corte-preco-wrap,
 :root:not([data-theme='light']) .tv-pedido-cliente,
+:root:not([data-theme='light']) .tv-selected-item input,
+:root:not([data-theme='light']) .tv-add-corte-sel,
+:root:not([data-theme='light']) .tv-pedido-obs,
 :root:not([data-theme='light']) .tv-item-box input,
 .dark .tv-field-inline input,
 .dark .tv-field-inline select,
@@ -2730,6 +2835,9 @@ dialog.vendas-dialog[open] { display: flex; }
 .dark .tv-corte-nome,
 .dark .tv-corte-preco-wrap,
 .dark .tv-pedido-cliente,
+.dark .tv-selected-item input,
+.dark .tv-add-corte-sel,
+.dark .tv-pedido-obs,
 .dark .tv-item-box input {
   background: #0d0d0d;
   border-color: #242424;

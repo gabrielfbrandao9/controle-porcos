@@ -1614,13 +1614,24 @@
   }
 
   function carregarPedidosVenda() {
-    const mapear = (arr) => arr.map((p) => ({
-      id: p.id || `p_${Math.random().toString(36).slice(2, 9)}`,
-      cliente: String(p.cliente || ''),
-      sep: !!p.sep,
-      pago: !!p.pago,
-      itens: (p.itens && typeof p.itens === 'object') ? { ...p.itens } : {},
-    }));
+    const mapear = (arr) => arr.map((p) => {
+      const itens = (p.itens && typeof p.itens === 'object') ? { ...p.itens } : {};
+      const selecionados = Array.isArray(p.selecionados)
+        ? [...new Set(p.selecionados.map(String))]
+        : Object.keys(itens).filter((k) => {
+            const q = typeof itens[k] === 'number' ? itens[k] : parseNum(String(itens[k] || ''));
+            return q != null && !Number.isNaN(q) && q > 0;
+          });
+      return {
+        id: p.id || `p_${Math.random().toString(36).slice(2, 9)}`,
+        cliente: String(p.cliente || ''),
+        obs: String(p.obs || ''),
+        sep: !!p.sep,
+        pago: !!p.pago,
+        selecionados,
+        itens,
+      };
+    });
     try {
       const raw = JSON.parse(localStorage.getItem(tvPedidosKey()) || 'null');
       if (Array.isArray(raw)) return mapear(raw);
@@ -1834,6 +1845,34 @@
       });
     }
 
+    function renderPedidoCortesHtml(p) {
+      const selIds = (p.selecionados || []).filter((id) => cortes.some((c) => c.id === id));
+      const selecionadosHtml = selIds.length
+        ? `<div class="tv-selected-list">${selIds.map((cId) => {
+            const c = cortes.find((x) => x.id === cId);
+            if (!c) return '';
+            const val = p.itens && p.itens[c.id] != null ? p.itens[c.id] : '';
+            return `
+              <div class="tv-selected-item">
+                <span class="tv-selected-name">${esc(c.nome)} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></span>
+                <input type="text" inputmode="decimal" data-tv-qtd="${esc(p.id)}:${esc(c.id)}" value="${esc(typeof val === 'number' ? toInput(val) : val)}" placeholder="0" autocomplete="off" aria-label="Quantidade de ${esc(c.nome)}">
+                <button type="button" class="icon tv-selected-rm" data-tv-act="rm-item-pedido" data-ped="${esc(p.id)}" data-corte="${esc(c.id)}" aria-label="Remover ${esc(c.nome)}">×</button>
+              </div>
+            `;
+          }).join('')}</div>`
+        : '';
+
+      const disponiveis = cortes.filter((c) => !selIds.includes(c.id));
+      const selectAddHtml = disponiveis.length
+        ? `<select class="tv-add-corte-sel" data-tv-add-corte="${esc(p.id)}" aria-label="Selecionar corte para o pedido">
+            <option value="">+ Selecionar corte…</option>
+            ${disponiveis.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)} (R$ ${esc(fmtPrecoTabela(c.preco))})</option>`).join('')}
+          </select>`
+        : '<span class="muted small">Todos os cortes adicionados.</span>';
+
+      return `${selecionadosHtml}<div class="tv-add-corte-wrap">${selectAddHtml}</div>`;
+    }
+
     function renderModal() {
       const abatesComPartes = abatesOrdenados.filter((a) => partesAbate(a).length > 0);
       const selectAbateHtml = abatesComPartes.length
@@ -1881,21 +1920,14 @@
                 <span>Pago</span>
               </label>
             </div>
-            <div class="tv-pedido-itens">
-              ${cortes.map((c) => {
-                const val = p.itens && p.itens[c.id] != null ? p.itens[c.id] : '';
-                return `
-                  <label class="tv-item-box">
-                    <span class="tv-item-label">${esc(c.nome)} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small></span>
-                    <input type="text" inputmode="decimal" data-tv-qtd="${esc(p.id)}:${esc(c.id)}" value="${esc(typeof val === 'number' ? toInput(val) : val)}" placeholder="0" autocomplete="off">
-                  </label>
-                `;
-              }).join('')}
+            <div class="tv-pedido-cortes-box" data-tv-ped-cortes="${esc(p.id)}">
+              ${renderPedidoCortesHtml(p)}
             </div>
+            <input type="text" class="tv-pedido-obs" data-tv-obs="${esc(p.id)}" value="${esc(p.obs || '')}" placeholder="Observação opcional (ex.: entregar à tarde)" autocomplete="off" aria-label="Observação do pedido">
           </div>
         `;
         }).join('')
-        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em um cliente salvo ou em <strong>+ Pedido</strong> abaixo.</p></div>';
+        : '<div class="tv-empty-pedidos"><p class="muted">Nenhum pedido adicionado. Toque em um cliente salvo ou em <strong>+ Adicionar pedido</strong> abaixo.</p></div>';
 
       body.innerHTML = `
         <datalist id="tvClientesDatalist"></datalist>
@@ -1932,12 +1964,12 @@
         <div class="tv-pedidos-secao">
           <div class="tv-pedidos-head">
             <h3>Pedidos dos Clientes</h3>
-            <div class="tv-pedidos-head-btns">
-              <button type="button" class="btn small primary" data-tv-act="add-pedido">${ICON.plus} Pedido</button>
-            </div>
           </div>
           <div class="tv-pedidos-list" id="tvPedidosList">
             ${pedidosHtml}
+          </div>
+          <div class="tv-add-pedido-bottom">
+            <button type="button" class="btn tv-add-pedido-btn" data-tv-act="add-pedido">${ICON.plus} Adicionar pedido</button>
           </div>
         </div>
 
@@ -1976,6 +2008,7 @@
           const q = p.itensNum[c.id];
           return `<td class="tv-num">${q > 0 ? esc(fmtQtdTabela(q)) : '<span class="tv-vazio">—</span>'}</td>`;
         }).join('');
+        const obsTrim = String(p.obs || '').trim();
         return `
           <tr class="tv-print-row">
             <td class="tv-col-status">
@@ -1985,7 +2018,10 @@
               </div>
             </td>
             <td class="tv-col-num">${idx + 1}</td>
-            <td class="tv-col-cliente">${esc(p.cliente.trim() || `Cliente ${idx + 1}`)}</td>
+            <td class="tv-col-cliente">
+              <div>${esc(p.cliente.trim() || `Cliente ${idx + 1}`)}</div>
+              ${obsTrim ? `<div class="tv-doc-obs">Obs.: ${esc(obsTrim)}</div>` : ''}
+            </td>
             ${tdsCortes}
             <td class="tv-num tv-col-total">${esc(fmtDinheiroTabela(p.total))}</td>
           </tr>
@@ -2057,6 +2093,14 @@
         }
         return;
       }
+      if (t.dataset.tvObs) {
+        const p = pedidos.find((x) => x.id === t.dataset.tvObs);
+        if (p) {
+          p.obs = t.value;
+          salvarPedidosVenda(pedidos);
+        }
+        return;
+      }
       if (t.dataset.tvQtd) {
         const [pedId, corteId] = t.dataset.tvQtd.split(':');
         const p = pedidos.find((x) => x.id === pedId);
@@ -2075,8 +2119,12 @@
           salvarCortesVenda(cortes);
           const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
           pedLabel.forEach((inp) => {
-            const lbl = inp.closest('.tv-item-box') && inp.closest('.tv-item-box').querySelector('.tv-item-label');
+            const lbl = inp.closest('.tv-selected-item') && inp.closest('.tv-selected-item').querySelector('.tv-selected-name');
             if (lbl) lbl.innerHTML = `${esc(c.nome || 'Corte')} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small>`;
+          });
+          pedidos.forEach((p) => {
+            const selOpt = $(`[data-tv-add-corte="${p.id}"] option[value="${c.id}"]`, body);
+            if (selOpt) selOpt.textContent = `${c.nome || 'Corte'} (R$ ${fmtPrecoTabela(c.preco)})`;
           });
           atualizarTotaisAoVivo();
         }
@@ -2090,8 +2138,12 @@
           salvarCortesVenda(cortes);
           const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
           pedLabel.forEach((inp) => {
-            const lbl = inp.closest('.tv-item-box') && inp.closest('.tv-item-box').querySelector('.tv-item-label');
+            const lbl = inp.closest('.tv-selected-item') && inp.closest('.tv-selected-item').querySelector('.tv-selected-name');
             if (lbl) lbl.innerHTML = `${esc(c.nome || 'Corte')} <small>(R$ ${esc(fmtPrecoTabela(c.preco))})</small>`;
+          });
+          pedidos.forEach((p) => {
+            const selOpt = $(`[data-tv-add-corte="${p.id}"] option[value="${c.id}"]`, body);
+            if (selOpt) selOpt.textContent = `${c.nome || 'Corte'} (R$ ${fmtPrecoTabela(c.preco)})`;
           });
           atualizarTotaisAoVivo();
         }
@@ -2100,6 +2152,22 @@
 
     body.onchange = (e) => {
       const t = e.target;
+      if (t.dataset.tvAddCorte) {
+        const pedId = t.dataset.tvAddCorte;
+        const corteId = t.value;
+        const p = pedidos.find((x) => x.id === pedId);
+        if (p && corteId) {
+          if (!Array.isArray(p.selecionados)) p.selecionados = [];
+          if (!p.selecionados.includes(corteId)) p.selecionados.push(corteId);
+          salvarPedidosVenda(pedidos);
+          const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
+          if (box) box.innerHTML = renderPedidoCortesHtml(p);
+          atualizarTotaisAoVivo();
+          const qtdInp = $(`[data-tv-qtd="${p.id}:${corteId}"]`, body);
+          if (qtdInp) qtdInp.focus();
+        }
+        return;
+      }
       if (t.dataset.tvSep) {
         const p = pedidos.find((x) => x.id === t.dataset.tvSep);
         if (p) {
@@ -2133,6 +2201,7 @@
     body.onkeydown = (e) => {
       if (e.target.id === 'tvNovoClienteInput' && e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         const btn = $('[data-tv-act="add-cliente-salvo"]', body);
         if (btn) btn.click();
       }
@@ -2141,6 +2210,8 @@
     body.onclick = (e) => {
       const btn = e.target.closest('[data-tv-act]');
       if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
       const act = btn.dataset.tvAct;
       if (act === 'fechar') {
         dlgVendas.close();
@@ -2165,15 +2236,15 @@
           pedVazio.cliente = nome;
           salvarPedidosVenda(pedidos);
           renderModal();
-          const primeiroItem = $(`[data-tv-qtd^="${pedVazio.id}:"]`, body);
-          if (primeiroItem) primeiroItem.focus();
+          const selCorte = $(`[data-tv-add-corte="${pedVazio.id}"]`, body);
+          if (selCorte) selCorte.focus();
         } else {
           const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-          pedidos.push({ id: novoId, cliente: nome, sep: false, pago: false, itens: {} });
+          pedidos.push({ id: novoId, cliente: nome, obs: '', sep: false, pago: false, selecionados: [], itens: {} });
           salvarPedidosVenda(pedidos);
           renderModal();
-          const primeiroItem = $(`[data-tv-qtd^="${novoId}:"]`, body);
-          if (primeiroItem) primeiroItem.focus();
+          const selCorte = $(`[data-tv-add-corte="${novoId}"]`, body);
+          if (selCorte) selCorte.focus();
         }
       } else if (act === 'salvar-cli-pedido') {
         const p = pedidos.find((x) => x.id === btn.dataset.id);
@@ -2183,6 +2254,18 @@
           renderClientesUi();
           toast(`Cliente "${nome}" salvo.`);
         }
+      } else if (act === 'rm-item-pedido') {
+        const pedId = btn.dataset.ped;
+        const corteId = btn.dataset.corte;
+        const p = pedidos.find((x) => x.id === pedId);
+        if (p) {
+          p.selecionados = (p.selecionados || []).filter((id) => id !== corteId);
+          if (p.itens) delete p.itens[corteId];
+          salvarPedidosVenda(pedidos);
+          const box = $(`[data-tv-ped-cortes="${p.id}"]`, body);
+          if (box) box.innerHTML = renderPedidoCortesHtml(p);
+          atualizarTotaisAoVivo();
+        }
       } else if (act === 'add-corte') {
         cortes.push({ id: `c_${Date.now()}`, nome: 'Novo corte', preco: 0 });
         salvarCortesVenda(cortes);
@@ -2191,8 +2274,14 @@
         if (ultimo) { ultimo.focus(); ultimo.select(); }
       } else if (act === 'del-corte') {
         if (cortes.length <= 1) { toast('Mantenha pelo menos um corte.'); return; }
-        cortes = cortes.filter((c) => c.id !== btn.dataset.id);
+        const cid = btn.dataset.id;
+        cortes = cortes.filter((c) => c.id !== cid);
+        pedidos.forEach((p) => {
+          p.selecionados = (p.selecionados || []).filter((id) => id !== cid);
+          if (p.itens) delete p.itens[cid];
+        });
         salvarCortesVenda(cortes);
+        salvarPedidosVenda(pedidos);
         renderModal();
       } else if (act === 'reset-cortes') {
         cortes = CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
@@ -2201,7 +2290,7 @@
         renderModal();
       } else if (act === 'add-pedido') {
         const novoId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        pedidos.push({ id: novoId, cliente: '', sep: false, pago: false, itens: {} });
+        pedidos.push({ id: novoId, cliente: '', obs: '', sep: false, pago: false, selecionados: [], itens: {} });
         salvarPedidosVenda(pedidos);
         renderModal();
         const inp = $(`[data-tv-cliente="${novoId}"]`, body);
@@ -5866,6 +5955,7 @@
     if (vendasClose && vendasDlg) {
       vendasClose.addEventListener('click', () => vendasDlg.close());
       vendasDlg.addEventListener('click', (e) => {
+        if (e.target !== vendasDlg || (e.clientX === 0 && e.clientY === 0)) return;
         const rect = vendasDlg.getBoundingClientRect();
         const inDialog = (
           rect.top <= e.clientY && e.clientY <= rect.top + rect.height &&
