@@ -2265,11 +2265,6 @@
                 <button type="button" class="tv-combo-toggle" data-tv-act="toggle-combo" data-id="${esc(p.id)}" aria-label="Abrir lista de clientes" tabindex="-1">▾</button>
                 <div class="tv-combo-menu" role="listbox" hidden></div>
               </div>
-              <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
-              <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
-            </div>
-
-            <div class="tv-pedido-meta-row">
               <div class="tv-pedido-status">
                 <label class="tv-status-pill${p.sep ? ' on' : ''}">
                   <input type="checkbox" data-tv-sep="${esc(p.id)}"${p.sep ? ' checked' : ''}>
@@ -2280,10 +2275,15 @@
                   <span>Pago</span>
                 </label>
               </div>
+              <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
+            </div>
+
+            <div class="tv-pedido-meta-row">
               <div class="tv-meta-corte-wrap" data-tv-ped-sel-wrap="${esc(p.id)}">
                 ${renderSelectAddCorteHtml(p)}
               </div>
               <button type="button" class="tv-obs-toggle${obsAberta ? ' on' : ''}${temObs ? ' filled' : ''}" data-tv-act="toggle-obs" data-id="${esc(p.id)}" title="Adicionar observação">Obs</button>
+              <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
             </div>
 
             <div class="tv-pedido-cortes-box" data-tv-ped-cortes="${esc(p.id)}">${renderPedidoCortesHtml(p)}</div>
@@ -2429,11 +2429,13 @@
         ? `${origemInfo.animal ? `${padronizarNomeAnimal(origemInfo.animal.nome, origemInfo.animal.categoria)} · ` : ''}`
         : (!dataAbate ? 'Sem data de abate · ' : '');
 
+      const subDoc = `${origemSub}${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}`;
+
       const docHtml = `
         <div class="tv-doc ${orientEfetiva}">
           <header class="tv-doc-header">
             <h1>${esc(tituloDoc)}</h1>
-            <div class="tv-doc-sub">${esc(origemSub)}${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}</div>
+            <div class="tv-doc-sub">${esc(subDoc)}</div>
           </header>
           <table class="tv-print-table">
             <thead>
@@ -2457,7 +2459,179 @@
         </div>
       `;
 
-      return { docHtml, pedidosValidos, orientEfetiva };
+      return { docHtml, pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral, tituloDoc, subDoc, dataAbate, orientEfetiva };
+    }
+
+    async function exportarTabelaPdf(resultado) {
+      if (!resultado) return false;
+      const jsPdfNs = window.jspdf;
+      if (!jsPdfNs || !jsPdfNs.jsPDF || typeof jsPdfNs.jsPDF !== 'function') return false;
+
+      try {
+        const orientPdf = resultado.orientEfetiva === 'portrait' ? 'p' : 'l';
+        const doc = new jsPdfNs.jsPDF({ orientation: orientPdf, unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+
+        doc.setTextColor(0, 0, 0);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text(resultado.tituloDoc, 8, 12);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(60, 60, 60);
+        doc.text(resultado.subDoc, 8, 17);
+
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.4);
+        doc.line(8, 19, pageW - 8, 19);
+
+        const headRow = [
+          'Status',
+          'Nº',
+          'Cliente',
+          ...resultado.cortesVendidos.map((c) => `${c.nome}\n(R$ ${fmtPrecoTabela(c.preco)})`),
+          'Total (R$)',
+        ];
+
+        const bodyRows = [];
+        const totalCols = 4 + resultado.cortesVendidos.length;
+
+        resultado.pedidosValidos.forEach((p, idx) => {
+          const statusTxt = `${p.sep ? '[x]' : '[ ]'} Sep\n${p.pago ? '[x]' : '[ ]'} Pago`;
+          const colsCortes = resultado.cortesVendidos.map((c) => {
+            const q = p.itensNum[c.id];
+            return q > 0 ? fmtQtdTabela(q) : '—';
+          });
+          bodyRows.push([
+            statusTxt,
+            String(idx + 1),
+            p.cliente.trim() || `Cliente ${idx + 1}`,
+            ...colsCortes,
+            fmtDinheiroTabela(p.total),
+          ]);
+          const obsTrim = String(p.obs || '').trim();
+          if (obsTrim) {
+            bodyRows.push([
+              {
+                content: `Obs.: ${obsTrim}`,
+                colSpan: totalCols,
+                styles: { fillColor: [250, 250, 250], textColor: [0, 0, 0], fontStyle: 'normal', fontSize: 8, halign: 'left' },
+              },
+            ]);
+          }
+        });
+
+        const footRow = [
+          { content: `Total Geral (${plural(resultado.pedidosValidos.length, 'pedido', 'pedidos')})`, colSpan: 3, styles: { halign: 'left' } },
+          ...resultado.cortesVendidos.map((c) => {
+            const soma = Math.round((resultado.totaisPorCorte.get(c.id) || 0) * 1000) / 1000;
+            return fmtQtdTabela(soma);
+          }),
+          `R$ ${fmtDinheiroTabela(resultado.totalGeral)}`,
+        ];
+
+        const columnStyles = {
+          0: { cellWidth: 18, halign: 'left' },
+          1: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+          2: { halign: 'left', fontStyle: 'bold' },
+        };
+        resultado.cortesVendidos.forEach((_, i) => {
+          columnStyles[3 + i] = { halign: 'right' };
+        });
+        columnStyles[3 + resultado.cortesVendidos.length] = { halign: 'right', fontStyle: 'bold' };
+
+        doc.autoTable({
+          startY: 22,
+          margin: { left: 8, right: 8, top: 8, bottom: 8 },
+          head: [headRow],
+          body: bodyRows,
+          foot: [footRow],
+          showHead: 'everyPage',
+          showFoot: 'lastPage',
+          rowPageBreak: 'avoid',
+          theme: 'grid',
+          styles: {
+            font: 'helvetica',
+            fontSize: 8.5,
+            textColor: [0, 0, 0],
+            lineColor: [34, 34, 34],
+            lineWidth: 0.2,
+            fillColor: [255, 255, 255],
+            cellPadding: 1.8,
+            valign: 'middle',
+          },
+          headStyles: {
+            fillColor: [242, 242, 242],
+            textColor: [0, 0, 0],
+            fontStyle: 'bold',
+            halign: 'center',
+            fontSize: 8,
+          },
+          footStyles: {
+            fillColor: [242, 242, 242],
+            textColor: [0, 0, 0],
+            fontStyle: 'bold',
+            halign: 'right',
+          },
+          columnStyles,
+        });
+
+        const sufixoData = resultado.dataAbate ? `-${resultado.dataAbate}` : '';
+        const nomeArq = `controle-pedidos${sufixoData}.pdf`;
+        const blob = doc.output('blob');
+
+        if (navigator.share && navigator.canShare) {
+          try {
+            const arq = new File([blob], nomeArq, { type: 'application/pdf' });
+            if (navigator.canShare({ files: [arq] })) {
+              await navigator.share({ files: [arq], title: resultado.tituloDoc });
+              return true;
+            }
+          } catch (errShare) {
+            if (errShare && errShare.name === 'AbortError') return true;
+          }
+        }
+
+        doc.save(nomeArq);
+        toast(`PDF gerado: ${nomeArq}`);
+        return true;
+      } catch (err) {
+        toast(`Erro ao gerar PDF: ${errMsg(err)}`);
+        return false;
+      }
+    }
+
+    function imprimirViaIframe(docHtml, orientEfetiva) {
+      try {
+        const iframe = document.createElement('iframe');
+        iframe.style.position = 'fixed';
+        iframe.style.right = '0';
+        iframe.style.bottom = '0';
+        iframe.style.width = '0';
+        iframe.style.height = '0';
+        iframe.style.border = '0';
+        document.body.appendChild(iframe);
+        const w = iframe.contentWindow;
+        const d = w && w.document;
+        if (!d) {
+          iframe.remove();
+          window.print();
+          return;
+        }
+        d.open();
+        d.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Tabela de Vendas</title><style>@page{size:A4 ${orientEfetiva === 'portrait' ? 'portrait' : 'landscape'};margin:8mm;}body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;}h1{margin:0;font-size:13pt;}.tv-doc-header{margin-bottom:10px;border-bottom:2px solid #000;padding-bottom:5px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;}.tv-doc-sub{font-size:8.5pt;color:#333;}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;}th,td{border:1px solid #222;padding:4px 5px;color:#000;background:#fff;word-wrap:break-word;}thead{display:table-header-group;}thead th{background:#f2f2f2;text-align:center;font-weight:700;}thead th.tv-col-cliente{text-align:left;}.tv-num{text-align:right;white-space:nowrap;}.tv-col-status{width:48px;text-align:center;}.tv-col-num{width:24px;text-align:center;font-weight:700;}.tv-col-cliente{width:22%;font-weight:600;}.tv-col-total{width:66px;font-weight:700;}.tv-status-stack{display:flex;flex-direction:column;gap:2px;font-size:8pt;}.tv-chk-line{display:inline-flex;align-items:center;gap:4px;}.tv-box{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;border:1.2px solid #000;font-size:8pt;font-weight:700;}.tv-pedido-group{break-inside:avoid;page-break-inside:avoid;}.tv-obs-cell{background:#fafafa;border-top:1px dashed #999;}.tv-total-geral-row th,.tv-total-geral-row td{background:#f2f2f2;font-weight:700;border-top:2px solid #000;}.tv-vazio{color:#999;}</style></head><body>${docHtml}</body></html>`);
+        d.close();
+        w.focus();
+        w.print();
+        setTimeout(() => { try { iframe.remove(); } catch (e) {} }, 2500);
+      } catch (err) {
+        try {
+          window.print();
+        } catch (e2) {
+          toast('Não foi possível abrir a impressão. Use a opção de baixar PDF.');
+        }
+      }
     }
 
     function abrirPrevisualizacaoPdf(atualizarApenas = false) {
@@ -2480,17 +2654,44 @@
       }
     }
 
-    function gerarDocumentoImpressao() {
-      const resultado = montarDocumentoImpressao();
-      if (!resultado) return;
+    async function gerarDocumentoImpressao() {
+      try {
+        const resultado = montarDocumentoImpressao();
+        if (!resultado) return;
 
-      resultado.pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
-      salvarPedidosVenda(origemAtual, pedidos, true);
+        resultado.pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
+        salvarPedidosVenda(origemAtual, pedidos, true);
 
-      if (previewSheet) previewSheet.innerHTML = resultado.docHtml;
-      if (printArea) printArea.innerHTML = resultado.docHtml;
+        if (previewSheet) previewSheet.innerHTML = resultado.docHtml;
+        if (printArea) printArea.innerHTML = resultado.docHtml;
 
-      window.print();
+        if (previewOverlay) {
+          $$('[data-tv-orient]', previewOverlay).forEach((b) => {
+            const val = b.dataset.tvOrient;
+            if (val === 'auto') b.textContent = `Auto (${ultimoOrientAuto === 'landscape' ? 'Paisagem' : 'Retrato'})`;
+            b.classList.toggle('on', val === orientEscolha);
+          });
+          previewOverlay.hidden = false;
+        }
+        if (dlgVendas.open) dlgVendas.close();
+
+        const noAppAndroid = !!(window.Android && window.Android.versao);
+        const telaMovel = window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
+        if (noAppAndroid || telaMovel) {
+          const gerouPdf = await exportarTabelaPdf(resultado);
+          if (!gerouPdf && !noAppAndroid) {
+            imprimirViaIframe(resultado.docHtml, resultado.orientEfetiva);
+          } else if (!gerouPdf && noAppAndroid) {
+            toast('Pré-visualização aberta. Verifique a internet para gerar o PDF.');
+          }
+        } else {
+          imprimirViaIframe(resultado.docHtml, resultado.orientEfetiva);
+        }
+      } catch (err) {
+        const motivo = errMsg(err);
+        mostrarAviso(`Erro ao gerar documento: ${motivo}`);
+        toast(`Erro ao gerar documento: ${motivo}`);
+      }
     }
 
     body.oninput = (e) => {
@@ -2886,9 +3087,18 @@
           return;
         }
         if (e.target.closest('#tvImprimirBtn')) {
-          const orientFinal = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
-          aplicarPageOrientPrint(orientFinal);
-          window.print();
+          const resultado = montarDocumentoImpressao();
+          if (!resultado) return;
+          const noAppAndroid = !!(window.Android && window.Android.versao);
+          const telaMovel = window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
+          if (noAppAndroid || telaMovel) {
+            exportarTabelaPdf(resultado).then((ok) => {
+              if (!ok && !noAppAndroid) imprimirViaIframe(resultado.docHtml, resultado.orientEfetiva);
+              else if (!ok && noAppAndroid) toast('Não foi possível gerar o PDF agora. Confira a internet.');
+            });
+          } else {
+            imprimirViaIframe(resultado.docHtml, resultado.orientEfetiva);
+          }
           return;
         }
         const orientBtn = e.target.closest('[data-tv-orient]');
