@@ -2151,6 +2151,7 @@
             <div class="tv-resumo-live" id="tvResumoLive"></div>
             <div class="tv-footer-btns">
               <button type="button" class="btn small" data-tv-act="fechar">Cancelar</button>
+              <button type="button" class="btn small" data-tv-act="preview">${ICON.eye} Pré-visualizar PDF</button>
               <button type="button" class="btn small primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
             </div>
           </div>
@@ -2213,17 +2214,15 @@
       atualizarTotaisAoVivo();
     }
 
-    function gerarDocumentoImpressao() {
-      const { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral } = calcularResumo();
+    function montarDocumentoImpressao() {
+      const resumo = calcularResumo();
+      const { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral } = resumo;
       if (!pedidosValidos.length || !cortesVendidos.length) {
         const msg = 'Nenhuma venda registrada para gerar o documento.';
         mostrarAviso(msg);
         toast(msg);
-        return;
+        return null;
       }
-
-      pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
-      salvarPedidosVenda(origemAtual, pedidos, true);
 
       ultimoOrientAuto = 'landscape';
       const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
@@ -2298,10 +2297,16 @@
         </div>
       `;
 
-      if (previewSheet) previewSheet.innerHTML = docHtml;
-      if (printArea) printArea.innerHTML = docHtml;
+      return { docHtml, pedidosValidos, orientEfetiva };
+    }
 
-      // Atualiza botões de orientação na barra de preview
+    function abrirPrevisualizacaoPdf(atualizarApenas = false) {
+      const resultado = montarDocumentoImpressao();
+      if (!resultado) return;
+
+      if (previewSheet) previewSheet.innerHTML = resultado.docHtml;
+      if (printArea) printArea.innerHTML = resultado.docHtml;
+
       if (previewOverlay) {
         $$('[data-tv-orient]', previewOverlay).forEach((b) => {
           const val = b.dataset.tvOrient;
@@ -2310,7 +2315,22 @@
         });
         previewOverlay.hidden = false;
       }
-      dlgVendas.close();
+      if (!atualizarApenas && dlgVendas.open) {
+        dlgVendas.close();
+      }
+    }
+
+    function gerarDocumentoImpressao() {
+      const resultado = montarDocumentoImpressao();
+      if (!resultado) return;
+
+      resultado.pedidosValidos.forEach((p) => autoSalvarCliente(p.cliente));
+      salvarPedidosVenda(origemAtual, pedidos, true);
+
+      if (previewSheet) previewSheet.innerHTML = resultado.docHtml;
+      if (printArea) printArea.innerHTML = resultado.docHtml;
+
+      window.print();
     }
 
     body.oninput = (e) => {
@@ -2685,6 +2705,8 @@
         pedidos = pedidos.filter((p) => p.id !== btn.dataset.id);
         salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
+      } else if (act === 'preview') {
+        abrirPrevisualizacaoPdf();
       } else if (act === 'gerar') {
         gerarDocumentoImpressao();
       }
@@ -2710,7 +2732,7 @@
         const orientBtn = e.target.closest('[data-tv-orient]');
         if (orientBtn) {
           orientEscolha = orientBtn.dataset.tvOrient;
-          gerarDocumentoImpressao();
+          abrirPrevisualizacaoPdf(true);
         }
       };
     }

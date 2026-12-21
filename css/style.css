@@ -3055,6 +3055,8 @@ dialog.vendas-dialog .dnp-dlg-head {
   display: flex;
   gap: 6px;
   margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   flex-shrink: 0;
 }
 
@@ -3176,7 +3178,7 @@ dialog.vendas-dialog .dnp-dlg-head {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: max(10px, env(safe-area-inset-top, 0px)) 14px 10px;
   background: #0a0a0a;
   border-bottom: 1px solid #1f1f1f;
   color: #f5f5f5;
