@@ -1581,12 +1581,14 @@
     } catch (e) {}
   }
 
-  let tvSyncListener = null;
   let tvUltimoSync = { estado: 'idle', texto: '' };
 
-  function setTvSyncStatus(estado, texto) {
-    tvUltimoSync = { estado, texto };
-    if (typeof tvSyncListener === 'function') tvSyncListener(tvUltimoSync);
+  function setTvSyncStatus(estado, texto = '') {
+    const mapa = { idle: 'idle', warn: 'syncing', syncing: 'syncing', ok: 'synced', synced: 'synced', err: 'error', error: 'error' };
+    tvUltimoSync = {
+      estado: mapa[estado] || 'idle',
+      texto: texto == null ? '' : String(texto),
+    };
   }
 
   function limparClientesLista(clientes) {
@@ -2310,10 +2312,6 @@
               <button type="button" class="btn small" data-tv-act="preview">${ICON.eye} Pré-visualizar PDF</button>
               <button type="button" class="btn small primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
             </div>
-          </div>
-          <div class="tv-sync-row">
-            <span class="tv-sync-status ${esc(tvUltimoSync.estado || 'idle')}" id="tvSyncStatus">${esc(tvUltimoSync.texto || (navigator.onLine ? 'Sincronizado com a nuvem' : 'Offline (salvo localmente)'))}</span>
-            <button type="button" class="btn small ghost" data-tv-act="refresh-nuvem">${ICON.sync} Atualizar</button>
           </div>
           <p class="form-error tv-top-aviso" id="tvAviso" hidden></p>
         </div>
@@ -3066,8 +3064,6 @@
         pedidos = pedidos.filter((p) => p.id !== btn.dataset.id);
         salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
-      } else if (act === 'refresh-nuvem') {
-        revalidarVendasDoBanco(true);
       } else if (act === 'preview') {
         abrirPrevisualizacaoPdf();
       } else if (act === 'gerar') {
@@ -3144,13 +3140,6 @@
         if (mostrarToast) toast(`Erro ao sincronizar: ${motivo}`);
       }
     }
-
-    tvSyncListener = (st) => {
-      const el = $('#tvSyncStatus', body);
-      if (!el) return;
-      el.className = `tv-sync-status ${st.estado || 'idle'}`;
-      el.textContent = st.texto || '';
-    };
 
     renderModal();
     dlgVendas.showModal();

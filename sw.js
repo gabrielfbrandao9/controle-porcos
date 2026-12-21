@@ -8,7 +8,7 @@
  *
  * Ao mudar a lista de arquivos, aumente a versão para limpar o cache antigo.
  */
-const VERSION = 'v59';
+const VERSION = 'v60';
 const CACHE = `porcos-${VERSION}`;
 
 const APP_FILES = [
