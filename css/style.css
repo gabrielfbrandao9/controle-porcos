@@ -3107,15 +3107,33 @@ dialog.vendas-dialog .dnp-dlg-head {
 }
 
 @media (max-width: 600px) {
+  dialog.vendas-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
   .tv-config-grid {
     grid-template-columns: 1fr;
   }
   .vendas-dialog-body {
-    padding: 12px 12px calc(100px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 10px calc(100px + env(safe-area-inset-bottom, 0px));
   }
   .tv-top-bar {
-    margin: -12px -12px 0;
-    padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px;
+    margin: -10px -10px 0;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
+  }
+  .tv-footer-btns .btn {
+    font-size: 0.73rem;
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .tv-selected-item {
+    grid-template-columns: minmax(0, 1fr) 72px 26px;
   }
   .tv-pedido-itens {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3275,6 +3293,53 @@ dialog.vendas-dialog .dnp-dlg-head {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
   padding: 18px 20px;
   box-sizing: border-box;
+}
+
+@media (max-width: 760px) {
+  .print-toolbar {
+    gap: 6px;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
+  }
+  .print-toolbar .btn {
+    min-height: 36px;
+    font-size: 0.75rem;
+    padding: 0 9px;
+  }
+  .print-orient-seg {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .print-sheet-wrap {
+    padding: 8px;
+  }
+  .print-sheet {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 8px;
+    overflow-x: auto;
+    border-radius: 4px;
+  }
+  .print-sheet .tv-doc-header h1 {
+    font-size: 10pt;
+  }
+  .print-sheet .tv-doc-sub {
+    font-size: 7.5pt;
+  }
+  .print-sheet .tv-print-table {
+    font-size: 7.8pt;
+  }
+  .print-sheet .tv-print-table th,
+  .print-sheet .tv-print-table td {
+    padding: 4px 4px;
+  }
+  .print-sheet .tv-print-table .tv-col-cliente {
+    min-width: 90px;
+  }
+  .print-sheet .tv-print-table .tv-col-total {
+    min-width: 58px;
+  }
 }
 
 .print-area {

@@ -2267,6 +2267,11 @@
                 <button type="button" class="tv-combo-toggle" data-tv-act="toggle-combo" data-id="${esc(p.id)}" aria-label="Abrir lista de clientes" tabindex="-1">▾</button>
                 <div class="tv-combo-menu" role="listbox" hidden></div>
               </div>
+              <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
+              <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
+            </div>
+
+            <div class="tv-pedido-meta-row">
               <div class="tv-pedido-status">
                 <label class="tv-status-pill${p.sep ? ' on' : ''}">
                   <input type="checkbox" data-tv-sep="${esc(p.id)}"${p.sep ? ' checked' : ''}>
@@ -2277,15 +2282,10 @@
                   <span>Pago</span>
                 </label>
               </div>
-              <button type="button" class="icon tv-del-btn" data-tv-act="del-pedido" data-id="${esc(p.id)}" aria-label="Remover pedido">×</button>
-            </div>
-
-            <div class="tv-pedido-meta-row">
               <div class="tv-meta-corte-wrap" data-tv-ped-sel-wrap="${esc(p.id)}">
                 ${renderSelectAddCorteHtml(p)}
               </div>
               <button type="button" class="tv-obs-toggle${obsAberta ? ' on' : ''}${temObs ? ' filled' : ''}" data-tv-act="toggle-obs" data-id="${esc(p.id)}" title="Adicionar observação">Obs</button>
-              <span class="tv-pedido-sub" data-tv-ped-total="${esc(p.id)}">R$ 0,00</span>
             </div>
 
             <div class="tv-pedido-cortes-box" data-tv-ped-cortes="${esc(p.id)}">${renderPedidoCortesHtml(p)}</div>
@@ -2309,8 +2309,8 @@
             <div class="tv-resumo-live" id="tvResumoLive"></div>
             <div class="tv-footer-btns">
               <button type="button" class="btn small" data-tv-act="fechar">Cancelar</button>
-              <button type="button" class="btn small" data-tv-act="preview">${ICON.eye} Pré-visualizar PDF</button>
-              <button type="button" class="btn small primary" data-tv-act="gerar">${ICON.fileText} Gerar Tabela / PDF</button>
+              <button type="button" class="btn small" data-tv-act="preview" aria-label="Pré-visualizar PDF">${ICON.eye} Pré-visualizar</button>
+              <button type="button" class="btn small primary" data-tv-act="gerar" aria-label="Gerar Tabela / PDF">${ICON.fileText} Gerar PDF</button>
             </div>
           </div>
           <p class="form-error tv-top-aviso" id="tvAviso" hidden></p>
