@@ -2385,6 +2385,108 @@
       atualizarTotaisAoVivo();
     }
 
+    function tvPrintCss(orientEfetiva) {
+      return `@page{size:A4 ${orientEfetiva === 'portrait' ? 'portrait' : 'landscape'};margin:8mm;}body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;}h1{margin:0;font-size:13pt;}.tv-doc-header{margin-bottom:10px;border-bottom:2px solid #000;padding-bottom:5px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;}.tv-doc-sub{font-size:8.5pt;color:#333;}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;}th,td{border:1px solid #222;padding:4px 5px;color:#000;background:#fff;word-wrap:break-word;}thead{display:table-header-group;}tfoot{display:table-row-group;}thead th{background:#f2f2f2;text-align:center;font-weight:700;}thead th.tv-col-cliente{text-align:left;}.tv-num{text-align:right;white-space:nowrap;}.tv-col-status{width:48px;text-align:center;}.tv-col-num{width:24px;text-align:center;font-weight:700;}.tv-col-cliente{width:22%;font-weight:600;}.tv-col-total{width:66px;font-weight:700;}.tv-status-stack{display:flex;flex-direction:column;gap:2px;font-size:8pt;}.tv-chk-line{display:inline-flex;align-items:center;gap:4px;}.tv-box{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;border:1.2px solid #000;font-size:8pt;font-weight:700;}.tv-pedido-group{break-inside:avoid;page-break-inside:avoid;}.tv-obs-cell{background:#fafafa;border-top:1px dashed #999;font-weight:700;font-size:inherit;}.tv-total-geral-row th,.tv-total-geral-row td{background:#f2f2f2;font-weight:700;border-top:2px solid #000;}.tv-vazio{color:#999;}`;
+    }
+
+    function criarBlocoBrancoHtml(cortesVendidos, totalCols) {
+      const tdsCortesBranco = cortesVendidos.map(() => '<td class="tv-num">&nbsp;</td>').join('');
+      return `
+        <tbody class="tv-pedido-group tv-pedido-branco">
+          <tr class="tv-print-row tv-blank-row">
+            <td class="tv-col-status">
+              <div class="tv-status-stack">
+                <div class="tv-chk-line"><span class="tv-box"></span><span>Sep</span></div>
+                <div class="tv-chk-line"><span class="tv-box"></span><span>Pago</span></div>
+              </div>
+            </td>
+            <td class="tv-col-num">&nbsp;</td>
+            <td class="tv-col-cliente">&nbsp;</td>
+            ${tdsCortesBranco}
+            <td class="tv-num tv-col-total">&nbsp;</td>
+          </tr>
+          <tr class="tv-obs-row tv-blank-obs-row">
+            <td colspan="${totalCols}" class="tv-obs-cell"><strong>Obs.:</strong>&nbsp;</td>
+          </tr>
+        </tbody>
+      `;
+    }
+
+    function calcularLinhasBrancasHtml(docHtmlBase, blocoBrancoHtml, orientEfetiva) {
+      const printableWmm = orientEfetiva === 'portrait' ? 194 : 281;
+      const printableHmm = orientEfetiva === 'portrait' ? 281 : 194;
+      const safetyMm = 4;
+      let iframe = null;
+      try {
+        iframe = document.createElement('iframe');
+        iframe.style.position = 'fixed';
+        iframe.style.left = '-99999px';
+        iframe.style.top = '0';
+        iframe.style.width = `${printableWmm}mm`;
+        iframe.style.height = '400mm';
+        iframe.style.border = '0';
+        iframe.style.visibility = 'hidden';
+        iframe.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(iframe);
+        const w = iframe.contentWindow;
+        const d = w && w.document;
+        if (!d) return 0;
+
+        d.open();
+        d.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>${tvPrintCss(orientEfetiva)}</style></head><body><div id="tvMmRef" style="position:absolute;width:1mm;height:100mm;visibility:hidden;"></div>${docHtmlBase}<table id="tvBlankProbe" class="tv-print-table">${blocoBrancoHtml}</table></body></html>`);
+        d.close();
+
+        const refEl = d.getElementById('tvMmRef');
+        const pxPerMm = refEl && refEl.getBoundingClientRect().height > 0
+          ? refEl.getBoundingClientRect().height / 100
+          : (96 / 25.4);
+        const pageRealPx = printableHmm * pxPerMm;
+        const safetyPx = safetyMm * pxPerMm;
+
+        const headerEl = d.querySelector('.tv-doc-header');
+        const theadEl = d.querySelector('.tv-doc .tv-print-table thead');
+        const tfootEl = d.querySelector('.tv-doc .tv-print-table tfoot');
+        const grupos = Array.from(d.querySelectorAll('.tv-doc .tv-print-table tbody.tv-pedido-group'));
+        const probeEl = d.querySelector('#tvBlankProbe tbody.tv-pedido-group');
+
+        const headerStyle = headerEl ? w.getComputedStyle(headerEl) : null;
+        const headerH = headerEl
+          ? headerEl.getBoundingClientRect().height + (parseFloat(headerStyle && headerStyle.marginBottom) || 0)
+          : 0;
+        const theadH = theadEl ? theadEl.getBoundingClientRect().height : 0;
+        const tfootH = tfootEl ? tfootEl.getBoundingClientRect().height : 0;
+        const blankH = probeEl ? probeEl.getBoundingClientRect().height : 0;
+        if (blankH <= 0 || pageRealPx <= 0) return 0;
+
+        let used = headerH + theadH;
+        let temItemNaPagina = false;
+        for (const g of grupos) {
+          const gh = g.getBoundingClientRect().height;
+          if (temItemNaPagina && used + gh > pageRealPx) {
+            used = theadH + gh;
+            temItemNaPagina = true;
+          } else {
+            used += gh;
+            temItemNaPagina = true;
+          }
+        }
+        if (used + tfootH > pageRealPx) {
+          used = theadH + tfootH;
+        } else {
+          used += tfootH;
+        }
+
+        const restante = (pageRealPx - safetyPx) - used;
+        return Math.max(0, Math.min(40, Math.floor(restante / blankH)));
+      } catch (e) {
+        return 0;
+      } finally {
+        if (iframe) {
+          try { iframe.remove(); } catch (e) {}
+        }
+      }
+    }
+
     function montarDocumentoImpressao() {
       if (!temOrigemValida || !origemAtual) {
         const msg = 'Nenhum animal abatido encontrado para gerar o documento.';
@@ -2448,7 +2550,7 @@
 
       const subDoc = `${origemSub}${plural(pedidosValidos.length, 'pedido listado', 'pedidos listados')} · ${plural(cortesVendidos.length, 'corte vendido', 'cortes vendidos')}`;
 
-      const docHtml = `
+      const montarHtmlTabela = (linhasCorpoHtml) => `
         <div class="tv-doc ${orientEfetiva}">
           <header class="tv-doc-header">
             <h1>${esc(tituloDoc)}</h1>
@@ -2464,7 +2566,7 @@
                 <th class="tv-num tv-col-total">Total (R$)</th>
               </tr>
             </thead>
-            ${linhasHtml}
+            ${linhasCorpoHtml}
             <tfoot>
               <tr class="tv-total-geral-row">
                 <th scope="row" colspan="3">Total Geral (${plural(pedidosValidos.length, 'pedido', 'pedidos')})</th>
@@ -2476,6 +2578,12 @@
         </div>
       `;
 
+      const blocoBrancoHtml = criarBlocoBrancoHtml(cortesVendidos, totalCols);
+      const docHtmlBase = montarHtmlTabela(linhasHtml);
+      const qtdBrancosHtml = calcularLinhasBrancasHtml(docHtmlBase, blocoBrancoHtml, orientEfetiva);
+      const linhasBrancasHtml = qtdBrancosHtml > 0 ? blocoBrancoHtml.repeat(qtdBrancosHtml) : '';
+      const docHtml = montarHtmlTabela(`${linhasHtml}${linhasBrancasHtml}`);
+
       return { docHtml, pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral, tituloDoc, subDoc, dataAbate, orientEfetiva };
     }
 
@@ -2486,6 +2594,156 @@
 
       try {
         const orientPdf = resultado.orientEfetiva === 'portrait' ? 'p' : 'l';
+        const totalCols = 4 + resultado.cortesVendidos.length;
+
+        const criarBlocoBrancoPdf = () => [
+          [
+            '[ ] Sep\n[ ] Pago',
+            '',
+            '',
+            ...resultado.cortesVendidos.map(() => ''),
+            '',
+          ],
+          [
+            {
+              content: 'Obs.:',
+              colSpan: totalCols,
+              styles: { fillColor: [250, 250, 250], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 8.5, halign: 'left' },
+            },
+          ],
+        ];
+
+        const criarOpcoesAutoTable = (qtdBrancos) => {
+          const headRow = [
+            'Status',
+            'Nº',
+            'Cliente',
+            ...resultado.cortesVendidos.map((c) => `${c.nome}\n(R$ ${fmtPrecoTabela(c.preco)})`),
+            'Total (R$)',
+          ];
+
+          const bodyRows = [];
+          resultado.pedidosValidos.forEach((p, idx) => {
+            const statusTxt = `${p.sep ? '[x]' : '[ ]'} Sep\n${p.pago ? '[x]' : '[ ]'} Pago`;
+            const colsCortes = resultado.cortesVendidos.map((c) => {
+              const q = p.itensNum[c.id];
+              return q > 0 ? fmtQtdTabela(q) : '—';
+            });
+            bodyRows.push([
+              statusTxt,
+              String(idx + 1),
+              p.cliente.trim() || `Cliente ${idx + 1}`,
+              ...colsCortes,
+              fmtDinheiroTabela(p.total),
+            ]);
+            const obsTrim = String(p.obs || '').trim();
+            if (obsTrim) {
+              bodyRows.push([
+                {
+                  content: `Obs.: ${obsTrim}`,
+                  colSpan: totalCols,
+                  styles: { fillColor: [250, 250, 250], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 8.5, halign: 'left' },
+                },
+              ]);
+            }
+          });
+
+          for (let i = 0; i < qtdBrancos; i += 1) {
+            bodyRows.push(...criarBlocoBrancoPdf());
+          }
+
+          const footRow = [
+            { content: `Total Geral (${plural(resultado.pedidosValidos.length, 'pedido', 'pedidos')})`, colSpan: 3, styles: { halign: 'left' } },
+            ...resultado.cortesVendidos.map((c) => {
+              const soma = Math.round((resultado.totaisPorCorte.get(c.id) || 0) * 1000) / 1000;
+              return fmtQtdTabela(soma);
+            }),
+            `R$ ${fmtDinheiroTabela(resultado.totalGeral)}`,
+          ];
+
+          const columnStyles = {
+            0: { cellWidth: 18, halign: 'left' },
+            1: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+            2: { halign: 'left', fontStyle: 'bold' },
+          };
+          resultado.cortesVendidos.forEach((_, i) => {
+            columnStyles[3 + i] = { halign: 'right' };
+          });
+          columnStyles[3 + resultado.cortesVendidos.length] = { halign: 'right', fontStyle: 'bold' };
+
+          return {
+            startY: 22,
+            margin: { left: 8, right: 8, top: 8, bottom: 8 },
+            head: [headRow],
+            body: bodyRows,
+            foot: [footRow],
+            showHead: 'everyPage',
+            showFoot: 'lastPage',
+            rowPageBreak: 'avoid',
+            theme: 'grid',
+            styles: {
+              font: 'helvetica',
+              fontSize: 8.5,
+              textColor: [0, 0, 0],
+              lineColor: [34, 34, 34],
+              lineWidth: 0.2,
+              fillColor: [255, 255, 255],
+              cellPadding: 1.8,
+              valign: 'middle',
+            },
+            headStyles: {
+              fillColor: [242, 242, 242],
+              textColor: [0, 0, 0],
+              fontStyle: 'bold',
+              halign: 'center',
+              fontSize: 8,
+            },
+            footStyles: {
+              fillColor: [242, 242, 242],
+              textColor: [0, 0, 0],
+              fontStyle: 'bold',
+              halign: 'right',
+            },
+            columnStyles,
+          };
+        };
+
+        const simularAutoTable = (qtdBrancos) => {
+          const tmp = new jsPdfNs.jsPDF({ orientation: orientPdf, unit: 'mm', format: 'a4' });
+          tmp.autoTable(criarOpcoesAutoTable(qtdBrancos));
+          return {
+            paginas: tmp.getNumberOfPages(),
+            finalY: tmp.lastAutoTable ? tmp.lastAutoTable.finalY : 22,
+            pageH: tmp.internal.pageSize.getHeight(),
+          };
+        };
+
+        const baseSim = simularAutoTable(0);
+        const paginasAlvo = baseSim.paginas;
+        const espacoRestante = Math.max(0, (baseSim.pageH - 8) - baseSim.finalY);
+
+        const probeDoc = new jsPdfNs.jsPDF({ orientation: orientPdf, unit: 'mm', format: 'a4' });
+        const probeOpts = criarOpcoesAutoTable(0);
+        probeDoc.autoTable({
+          ...probeOpts,
+          startY: 10,
+          margin: { left: 8, right: 8, top: 10, bottom: 8 },
+          head: [],
+          foot: [],
+          body: criarBlocoBrancoPdf(),
+        });
+        const alturaBloco = probeDoc.lastAutoTable && probeDoc.lastAutoTable.finalY > 10
+          ? (probeDoc.lastAutoTable.finalY - 10)
+          : 17.6;
+
+        let qtdBrancos = Math.max(0, Math.min(40, Math.floor(espacoRestante / alturaBloco)));
+        while (qtdBrancos > 0 && simularAutoTable(qtdBrancos).paginas > paginasAlvo) {
+          qtdBrancos -= 1;
+        }
+        while (qtdBrancos < 40 && simularAutoTable(qtdBrancos + 1).paginas === paginasAlvo) {
+          qtdBrancos += 1;
+        }
+
         const doc = new jsPdfNs.jsPDF({ orientation: orientPdf, unit: 'mm', format: 'a4' });
         const pageW = doc.internal.pageSize.getWidth();
 
@@ -2503,96 +2761,7 @@
         doc.setLineWidth(0.4);
         doc.line(8, 19, pageW - 8, 19);
 
-        const headRow = [
-          'Status',
-          'Nº',
-          'Cliente',
-          ...resultado.cortesVendidos.map((c) => `${c.nome}\n(R$ ${fmtPrecoTabela(c.preco)})`),
-          'Total (R$)',
-        ];
-
-        const bodyRows = [];
-        const totalCols = 4 + resultado.cortesVendidos.length;
-
-        resultado.pedidosValidos.forEach((p, idx) => {
-          const statusTxt = `${p.sep ? '[x]' : '[ ]'} Sep\n${p.pago ? '[x]' : '[ ]'} Pago`;
-          const colsCortes = resultado.cortesVendidos.map((c) => {
-            const q = p.itensNum[c.id];
-            return q > 0 ? fmtQtdTabela(q) : '—';
-          });
-          bodyRows.push([
-            statusTxt,
-            String(idx + 1),
-            p.cliente.trim() || `Cliente ${idx + 1}`,
-            ...colsCortes,
-            fmtDinheiroTabela(p.total),
-          ]);
-          const obsTrim = String(p.obs || '').trim();
-          if (obsTrim) {
-            bodyRows.push([
-              {
-                content: `Obs.: ${obsTrim}`,
-                colSpan: totalCols,
-                styles: { fillColor: [250, 250, 250], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 8.5, halign: 'left' },
-              },
-            ]);
-          }
-        });
-
-        const footRow = [
-          { content: `Total Geral (${plural(resultado.pedidosValidos.length, 'pedido', 'pedidos')})`, colSpan: 3, styles: { halign: 'left' } },
-          ...resultado.cortesVendidos.map((c) => {
-            const soma = Math.round((resultado.totaisPorCorte.get(c.id) || 0) * 1000) / 1000;
-            return fmtQtdTabela(soma);
-          }),
-          `R$ ${fmtDinheiroTabela(resultado.totalGeral)}`,
-        ];
-
-        const columnStyles = {
-          0: { cellWidth: 18, halign: 'left' },
-          1: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
-          2: { halign: 'left', fontStyle: 'bold' },
-        };
-        resultado.cortesVendidos.forEach((_, i) => {
-          columnStyles[3 + i] = { halign: 'right' };
-        });
-        columnStyles[3 + resultado.cortesVendidos.length] = { halign: 'right', fontStyle: 'bold' };
-
-        doc.autoTable({
-          startY: 22,
-          margin: { left: 8, right: 8, top: 8, bottom: 8 },
-          head: [headRow],
-          body: bodyRows,
-          foot: [footRow],
-          showHead: 'everyPage',
-          showFoot: 'lastPage',
-          rowPageBreak: 'avoid',
-          theme: 'grid',
-          styles: {
-            font: 'helvetica',
-            fontSize: 8.5,
-            textColor: [0, 0, 0],
-            lineColor: [34, 34, 34],
-            lineWidth: 0.2,
-            fillColor: [255, 255, 255],
-            cellPadding: 1.8,
-            valign: 'middle',
-          },
-          headStyles: {
-            fillColor: [242, 242, 242],
-            textColor: [0, 0, 0],
-            fontStyle: 'bold',
-            halign: 'center',
-            fontSize: 8,
-          },
-          footStyles: {
-            fillColor: [242, 242, 242],
-            textColor: [0, 0, 0],
-            fontStyle: 'bold',
-            halign: 'right',
-          },
-          columnStyles,
-        });
+        doc.autoTable(criarOpcoesAutoTable(qtdBrancos));
 
         const sufixoData = resultado.dataAbate ? `-${resultado.dataAbate}` : '';
         const nomeArq = `controle-pedidos${sufixoData}.pdf`;
@@ -2637,7 +2806,7 @@
           return;
         }
         d.open();
-        d.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Tabela de Vendas</title><style>@page{size:A4 ${orientEfetiva === 'portrait' ? 'portrait' : 'landscape'};margin:8mm;}body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;}h1{margin:0;font-size:13pt;}.tv-doc-header{margin-bottom:10px;border-bottom:2px solid #000;padding-bottom:5px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;}.tv-doc-sub{font-size:8.5pt;color:#333;}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;}th,td{border:1px solid #222;padding:4px 5px;color:#000;background:#fff;word-wrap:break-word;}thead{display:table-header-group;}thead th{background:#f2f2f2;text-align:center;font-weight:700;}thead th.tv-col-cliente{text-align:left;}.tv-num{text-align:right;white-space:nowrap;}.tv-col-status{width:48px;text-align:center;}.tv-col-num{width:24px;text-align:center;font-weight:700;}.tv-col-cliente{width:22%;font-weight:600;}.tv-col-total{width:66px;font-weight:700;}.tv-status-stack{display:flex;flex-direction:column;gap:2px;font-size:8pt;}.tv-chk-line{display:inline-flex;align-items:center;gap:4px;}.tv-box{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;border:1.2px solid #000;font-size:8pt;font-weight:700;}.tv-pedido-group{break-inside:avoid;page-break-inside:avoid;}.tv-obs-cell{background:#fafafa;border-top:1px dashed #999;font-weight:700;font-size:inherit;}.tv-total-geral-row th,.tv-total-geral-row td{background:#f2f2f2;font-weight:700;border-top:2px solid #000;}.tv-vazio{color:#999;}</style></head><body>${docHtml}</body></html>`);
+        d.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Tabela de Vendas</title><style>${tvPrintCss(orientEfetiva)}</style></head><body>${docHtml}</body></html>`);
         d.close();
         w.focus();
         w.print();
