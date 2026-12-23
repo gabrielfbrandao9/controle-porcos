@@ -3484,7 +3484,7 @@ dialog.vendas-dialog .dnp-dlg-head {
 }
 
 @page {
-  size: A4 landscape;
+  size: A4 portrait;
   margin: 8mm;
 }
 

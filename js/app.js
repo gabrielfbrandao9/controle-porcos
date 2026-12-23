@@ -1958,7 +1958,7 @@
       st.id = 'tvPrintPageStyle';
       document.head.appendChild(st);
     }
-    st.textContent = `@page { size: A4 ${orient === 'portrait' ? 'portrait' : 'landscape'}; margin: 8mm; }`;
+    st.textContent = `@page { size: A4 ${orient === 'landscape' ? 'landscape' : 'portrait'}; margin: 8mm; }`;
   }
 
   function abrirTabelaVendas() {
@@ -2386,11 +2386,12 @@
     }
 
     function tvPrintCss(orientEfetiva) {
-      return `@page{size:A4 ${orientEfetiva === 'portrait' ? 'portrait' : 'landscape'};margin:8mm;}body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;}h1{margin:0;font-size:13pt;}.tv-doc-header{margin-bottom:10px;border-bottom:2px solid #000;padding-bottom:5px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;}.tv-doc-sub{font-size:8.5pt;color:#333;}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;}th,td{border:1px solid #222;padding:4px 5px;color:#000;background:#fff;word-wrap:break-word;}thead{display:table-header-group;}tfoot{display:table-row-group;}thead th{background:#f2f2f2;text-align:center;font-weight:700;}thead th.tv-col-cliente{text-align:left;}.tv-num{text-align:right;white-space:nowrap;}.tv-col-status{width:48px;text-align:center;}.tv-col-num{width:24px;text-align:center;font-weight:700;}.tv-col-cliente{width:22%;font-weight:600;}.tv-col-total{width:66px;font-weight:700;}.tv-status-stack{display:flex;flex-direction:column;gap:2px;font-size:8pt;}.tv-chk-line{display:inline-flex;align-items:center;gap:4px;}.tv-box{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;border:1.2px solid #000;font-size:8pt;font-weight:700;}.tv-pedido-group{break-inside:avoid;page-break-inside:avoid;}.tv-obs-cell{background:#fafafa;border-top:1px dashed #999;font-weight:700;font-size:inherit;}.tv-total-geral-row th,.tv-total-geral-row td{background:#f2f2f2;font-weight:700;border-top:2px solid #000;}.tv-vazio{color:#999;}`;
+      return `@page{size:A4 ${orientEfetiva === 'landscape' ? 'landscape' : 'portrait'};margin:8mm;}body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;}h1{margin:0;font-size:13pt;}.tv-doc-header{margin-bottom:10px;border-bottom:2px solid #000;padding-bottom:5px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;}.tv-doc-sub{font-size:8.5pt;color:#333;}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;}th,td{border:1px solid #222;padding:4px 5px;color:#000;background:#fff;word-wrap:break-word;}thead{display:table-header-group;}tfoot{display:table-row-group;}thead th{background:#f2f2f2;text-align:center;font-weight:700;}thead th.tv-col-cliente{text-align:left;}.tv-num{text-align:right;white-space:nowrap;}.tv-col-status{width:48px;text-align:center;}.tv-col-num{width:24px;text-align:center;font-weight:700;}.tv-col-cliente{width:22%;font-weight:600;}.tv-col-total{width:66px;font-weight:700;}.tv-status-stack{display:flex;flex-direction:column;gap:2px;font-size:8pt;}.tv-chk-line{display:inline-flex;align-items:center;gap:4px;}.tv-box{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;border:1.2px solid #000;font-size:8pt;font-weight:700;}.tv-pedido-group{break-inside:avoid;page-break-inside:avoid;}.tv-obs-cell{background:#fafafa;border-top:1px dashed #999;font-weight:700;font-size:inherit;}.tv-total-geral-row th,.tv-total-geral-row td{background:#f2f2f2;font-weight:700;border-top:2px solid #000;}.tv-vazio{color:#999;}`;
     }
 
-    function criarBlocoBrancoHtml(cortesVendidos, totalCols) {
+    function criarBlocoBrancoHtml(cortesVendidos, totalCols, numero) {
       const tdsCortesBranco = cortesVendidos.map(() => '<td class="tv-num">&nbsp;</td>').join('');
+      const numTxt = numero != null ? esc(String(numero)) : '&nbsp;';
       return `
         <tbody class="tv-pedido-group tv-pedido-branco">
           <tr class="tv-print-row tv-blank-row">
@@ -2400,7 +2401,7 @@
                 <div class="tv-chk-line"><span class="tv-box"></span><span>Pago</span></div>
               </div>
             </td>
-            <td class="tv-col-num">&nbsp;</td>
+            <td class="tv-col-num">${numTxt}</td>
             <td class="tv-col-cliente">&nbsp;</td>
             ${tdsCortesBranco}
             <td class="tv-num tv-col-total">&nbsp;</td>
@@ -2413,8 +2414,8 @@
     }
 
     function calcularLinhasBrancasHtml(docHtmlBase, blocoBrancoHtml, orientEfetiva) {
-      const printableWmm = orientEfetiva === 'portrait' ? 194 : 281;
-      const printableHmm = orientEfetiva === 'portrait' ? 281 : 194;
+      const printableWmm = orientEfetiva === 'landscape' ? 281 : 194;
+      const printableHmm = orientEfetiva === 'landscape' ? 194 : 281;
       const safetyMm = 4;
       let iframe = null;
       try {
@@ -2503,7 +2504,7 @@
         return null;
       }
 
-      ultimoOrientAuto = 'landscape';
+      ultimoOrientAuto = 'portrait';
       const orientEfetiva = orientEscolha === 'auto' ? ultimoOrientAuto : orientEscolha;
       aplicarPageOrientPrint(orientEfetiva);
 
@@ -2578,10 +2579,13 @@
         </div>
       `;
 
-      const blocoBrancoHtml = criarBlocoBrancoHtml(cortesVendidos, totalCols);
+      const blocoBrancoProbeHtml = criarBlocoBrancoHtml(cortesVendidos, totalCols, pedidosValidos.length + 1);
       const docHtmlBase = montarHtmlTabela(linhasHtml);
-      const qtdBrancosHtml = calcularLinhasBrancasHtml(docHtmlBase, blocoBrancoHtml, orientEfetiva);
-      const linhasBrancasHtml = qtdBrancosHtml > 0 ? blocoBrancoHtml.repeat(qtdBrancosHtml) : '';
+      const qtdBrancosHtml = calcularLinhasBrancasHtml(docHtmlBase, blocoBrancoProbeHtml, orientEfetiva);
+      let linhasBrancasHtml = '';
+      for (let i = 0; i < qtdBrancosHtml; i += 1) {
+        linhasBrancasHtml += criarBlocoBrancoHtml(cortesVendidos, totalCols, pedidosValidos.length + i + 1);
+      }
       const docHtml = montarHtmlTabela(`${linhasHtml}${linhasBrancasHtml}`);
 
       return { docHtml, pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral, tituloDoc, subDoc, dataAbate, orientEfetiva };
@@ -2593,13 +2597,13 @@
       if (!jsPdfNs || !jsPdfNs.jsPDF || typeof jsPdfNs.jsPDF !== 'function') return false;
 
       try {
-        const orientPdf = resultado.orientEfetiva === 'portrait' ? 'p' : 'l';
+        const orientPdf = resultado.orientEfetiva === 'landscape' ? 'l' : 'p';
         const totalCols = 4 + resultado.cortesVendidos.length;
 
-        const criarBlocoBrancoPdf = () => [
+        const criarBlocoBrancoPdf = (numero) => [
           [
             '[ ] Sep\n[ ] Pago',
-            '',
+            numero != null ? String(numero) : '',
             '',
             ...resultado.cortesVendidos.map(() => ''),
             '',
@@ -2649,7 +2653,7 @@
           });
 
           for (let i = 0; i < qtdBrancos; i += 1) {
-            bodyRows.push(...criarBlocoBrancoPdf());
+            bodyRows.push(...criarBlocoBrancoPdf(resultado.pedidosValidos.length + i + 1));
           }
 
           const footRow = [
@@ -2730,7 +2734,7 @@
           margin: { left: 8, right: 8, top: 10, bottom: 8 },
           head: [],
           foot: [],
-          body: criarBlocoBrancoPdf(),
+          body: criarBlocoBrancoPdf(resultado.pedidosValidos.length + 1),
         });
         const alturaBloco = probeDoc.lastAutoTable && probeDoc.lastAutoTable.finalY > 10
           ? (probeDoc.lastAutoTable.finalY - 10)
