@@ -166,7 +166,7 @@
   let loadedAt = 0;
   let offline = false;
   let current = { name: 'inicio', id: null };
-  const filters = { animais: 'plantel', dnp: 'todos', ano: 'todos', lancTodos: false, histTodos: false, esporadicoTodos: new Set() };
+  const filters = { animais: 'plantel', dnp: 'plantel', ano: 'todos', lancTodos: false, histTodos: false, esporadicoTodos: new Set() };
   let racaoModo = 'total';
   let racaoQtd = 100;
   let racaoIng = 'Milho';
@@ -3892,7 +3892,7 @@
 
   function renderDnp() {
     const p = calcularDnpPlantel();
-    const f = filters.dnp || 'todos';
+    const f = filters.dnp || 'plantel';
 
     const cardMedia = stat(
       'DNP Médio',
@@ -3926,11 +3926,11 @@
 
     const chipsHtml = `
       <div class="chips">
-        ${chip('todos', 'Todas')}
-        ${chip('hoje', 'Gerando DNP hoje')}
         ${chip('plantel', 'No plantel')}
+        ${chip('hoje', 'Gerando DNP hoje')}
         ${chip('com_dnp', 'Com DNP')}
         ${chip('descarte', 'Aguardando descarte')}
+        ${chip('todos', 'Todas')}
       </div>
     `;
 
@@ -3990,7 +3990,7 @@
               ${fotoHtml(a, 'sm')}
               <div class="dnp-card-titulos">
                 <a href="#/animal/${a.id}" class="dnp-card-nome">${esc(a.nome)}</a>
-                <span class="dnp-card-sub muted">${esc(CATEGORIAS[a.categoria])}${a.nascimento ? ` · ${esc(idadeAnimal(a))}` : ''}</span>
+                <span class="dnp-card-sub muted"><span class="dnp-sub-cat">${esc(CATEGORIAS[a.categoria])}</span>${a.nascimento ? `<span class="dnp-sub-sep" aria-hidden="true">·</span><span class="dnp-sub-idade">${esc(idadeAnimal(a))}</span>` : ''}</span>
               </div>
             </div>
             <div class="dnp-card-kpi-wrap">
@@ -4059,7 +4059,7 @@
 
   function filtrarDnp() {
     const q = normBusca(buscaDnp.trim());
-    const f = filters.dnp || 'todos';
+    const f = filters.dnp || 'plantel';
     let n = 0;
 
     const filtrarEl = (el) => {

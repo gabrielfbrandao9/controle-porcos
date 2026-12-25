@@ -1986,10 +1986,26 @@ dialog.dnp-dialog[open] { display: flex; }
 }
 
 .dnp-card-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 0.78rem;
+  line-height: 1.25;
+}
+.dnp-sub-cat,
+.dnp-sub-sep {
+  white-space: nowrap;
+}
+.dnp-sub-idade {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dnp-card-kpi-wrap {
