@@ -1559,20 +1559,52 @@
   const tvOrigemKey = () => `porcos:vendas_origem:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
   const tvClientesKey = () => `porcos:vendas_clientes:${grupoAtivo ? grupoAtivo.id : 'padrao'}`;
 
+  function prioridadeCorteVenda(nome) {
+    const k = normalizarNomeCorteVenda(nome)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().trim();
+    if (k === 'carne') return 0;
+    if (k === 'costela') return 1;
+    if (k === 'toucinho' || k === 'touc' || k === 'touc.') return 2;
+    return 3;
+  }
+
+  function ordenarCortesVenda(lista) {
+    return [...(lista || [])].sort((a, b) => {
+      const pa = prioridadeCorteVenda(a && a.nome);
+      const pb = prioridadeCorteVenda(b && b.nome);
+      if (pa !== pb) return pa - pb;
+      return String((a && a.nome) || '').trim().localeCompare(String((b && b.nome) || '').trim(), 'pt-BR', { sensitivity: 'base' });
+    });
+  }
+
+  function ordenarPedidosVenda(lista) {
+    return [...(lista || [])].sort((a, b) => {
+      const obsA = String((a && a.obs) || '').trim().length > 0;
+      const obsB = String((b && b.obs) || '').trim().length > 0;
+      if (obsA !== obsB) return obsA ? -1 : 1;
+      const nomeA = String((a && a.cliente) || '').trim();
+      const nomeB = String((b && b.cliente) || '').trim();
+      if (!nomeA && nomeB) return 1;
+      if (nomeA && !nomeB) return -1;
+      return nomeA.localeCompare(nomeB, 'pt-BR', { sensitivity: 'base' });
+    });
+  }
+
   function carregarCortesVenda() {
     try {
       const raw = JSON.parse(localStorage.getItem(tvCortesKey()) || 'null');
       if (Array.isArray(raw) && raw.length) {
-        return raw
+        return ordenarCortesVenda(raw
           .filter((c) => c && String(c.nome || '').trim())
           .map((c, idx) => ({
             id: c.id || `c_${idx}_${normalizarChaveTipo(c.nome)}`,
             nome: String(c.nome).trim(),
             preco: Number(c.preco) >= 0 ? Number(c.preco) : 0,
-          }));
+          })));
       }
     } catch (e) {}
-    return CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
+    return ordenarCortesVenda(CORTES_VENDA_PADRAO.map((c) => ({ ...c })));
   }
 
   function salvarCortesVenda(cortes) {
@@ -2018,7 +2050,7 @@
     const tinhaCortesSalvos = !!localStorage.getItem(tvCortesKey());
     let cortes = carregarCortesVenda();
     let clientesSalvos = carregarClientesVenda();
-    let pedidos = temOrigemValida ? carregarPedidosVenda(origemAtual) : [];
+    let pedidos = temOrigemValida ? ordenarPedidosVenda(carregarPedidosVenda(origemAtual)) : [];
     let orientEscolha = 'auto';
     let ultimoOrientAuto = 'portrait';
 
@@ -2046,6 +2078,7 @@
           mapaNorm.set(key, novo);
         }
       });
+      cortes = ordenarCortesVenda(cortes);
       salvarCortesVenda(cortes);
     }
 
@@ -2104,9 +2137,10 @@
         }
       });
 
-      const cortesVendidos = cortes.filter((c) => (totaisPorCorte.get(c.id) || 0) > 0);
-      const totalGeral = Math.round(pedidosValidos.reduce((s, p) => s + p.total, 0) * 100) / 100;
-      return { pedidosValidos, cortesVendidos, totaisPorCorte, totalGeral };
+      const pedidosOrdenados = ordenarPedidosVenda(pedidosValidos);
+      const cortesVendidos = ordenarCortesVenda(cortes.filter((c) => (totaisPorCorte.get(c.id) || 0) > 0));
+      const totalGeral = Math.round(pedidosOrdenados.reduce((s, p) => s + p.total, 0) * 100) / 100;
+      return { pedidosValidos: pedidosOrdenados, cortesVendidos, totaisPorCorte, totalGeral };
     }
 
     function mostrarAviso(msg) {
@@ -2242,6 +2276,8 @@
     }
 
     function renderModal() {
+      cortes = ordenarCortesVenda(cortes);
+      pedidos = ordenarPedidosVenda(pedidos);
       const abatesComPartes = abatesOrdenados.filter((a) => partesAbate(a).length > 0);
       const selectAbateHtml = abatesComPartes.length
         ? `<div class="tv-abate-sync-row">
@@ -2926,7 +2962,8 @@
         const c = cortes.find((x) => x.id === t.dataset.tvCorteNome);
         if (c) {
           c.nome = t.value;
-          salvarCortesVenda(cortes);
+          cortes = ordenarCortesVenda(cortes);
+      salvarCortesVenda(cortes);
           const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
           pedLabel.forEach((inp) => {
             const lbl = inp.closest('.tv-selected-item') && inp.closest('.tv-selected-item').querySelector('.tv-selected-name');
@@ -2945,7 +2982,8 @@
         if (c) {
           const val = parseNum(t.value);
           c.preco = val != null && !Number.isNaN(val) && val >= 0 ? val : 0;
-          salvarCortesVenda(cortes);
+          cortes = ordenarCortesVenda(cortes);
+      salvarCortesVenda(cortes);
           const pedLabel = $$(`[data-tv-qtd$=":${c.id}"]`, body);
           pedLabel.forEach((inp) => {
             const lbl = inp.closest('.tv-selected-item') && inp.closest('.tv-selected-item').querySelector('.tv-selected-name');
@@ -3225,7 +3263,8 @@
         }
       } else if (act === 'add-corte') {
         cortes.push({ id: `c_${Date.now()}`, nome: 'Novo corte', preco: 0 });
-        salvarCortesVenda(cortes);
+        cortes = ordenarCortesVenda(cortes);
+      salvarCortesVenda(cortes);
         renderModal();
         const ultimo = $('.tv-corte-row:last-child .tv-corte-nome', body);
         if (ultimo) { ultimo.focus(); ultimo.select(); }
@@ -3237,12 +3276,14 @@
           p.selecionados = (p.selecionados || []).filter((id) => id !== cid);
           if (p.itens) delete p.itens[cid];
         });
-        salvarCortesVenda(cortes);
+        cortes = ordenarCortesVenda(cortes);
+      salvarCortesVenda(cortes);
         salvarPedidosVenda(origemAtual, pedidos);
         renderModal();
       } else if (act === 'reset-cortes') {
         cortes = CORTES_VENDA_PADRAO.map((c) => ({ ...c }));
-        salvarCortesVenda(cortes);
+        cortes = ordenarCortesVenda(cortes);
+      salvarCortesVenda(cortes);
         toast('Cortes e preços padrão restaurados.');
         renderModal();
       } else if (act === 'add-pedido') {
@@ -3322,7 +3363,7 @@
 
         if (mudouClientes || mudouPedidos) {
           clientesSalvos = clientesBanco;
-          pedidos = pedidosBanco;
+          pedidos = ordenarPedidosVenda(pedidosBanco);
           const ativo = document.activeElement;
           const editandoAgora = ativo && body.contains(ativo) && (ativo.tagName === 'INPUT' || ativo.tagName === 'TEXTAREA');
           if (!editandoAgora) renderModal();
