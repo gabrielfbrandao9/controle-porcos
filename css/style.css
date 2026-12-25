@@ -3433,6 +3433,38 @@ dialog.vendas-dialog .dnp-dlg-head {
   color: #999999;
 }
 
+.abate-receita-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 0.76rem var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+.abate-receita-btn:hover {
+  border-color: var(--accent);
+}
+.abate-receita-btn.on {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.abate-receita-box {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .tv-status-stack {
   display: flex;
   flex-direction: column;

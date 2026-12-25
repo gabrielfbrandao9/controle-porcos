@@ -289,6 +289,7 @@ create table if not exists public.porcos_lancamentos (
   categoria text not null check (char_length(trim(categoria)) > 0),
   descricao text not null default '',
   valor numeric(12, 2) not null check (valor >= 0),
+  abate_id uuid references public.porcos_abates (id) on delete set null,
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
   atualizado_por uuid default auth.uid() references auth.users (id) on delete set null
@@ -385,6 +386,8 @@ create index if not exists porcos_produtos_grupo_idx on public.porcos_produtos (
 create index if not exists porcos_aplicacoes_grupo_idx on public.porcos_aplicacoes (grupo_id);
 create index if not exists porcos_abates_grupo_idx on public.porcos_abates (grupo_id);
 create index if not exists porcos_lancamentos_grupo_idx on public.porcos_lancamentos (grupo_id);
+create index if not exists porcos_lancamentos_abate_idx on public.porcos_lancamentos (abate_id) where abate_id is not null;
+create unique index if not exists porcos_lancamentos_grupo_abate_uniq on public.porcos_lancamentos (grupo_id, abate_id) where abate_id is not null;
 create index if not exists porcos_lancamento_tipos_grupo_idx on public.porcos_lancamento_tipos (grupo_id);
 create index if not exists porcos_vendas_pedidos_grupo_idx on public.porcos_vendas_pedidos (grupo_id);
 create index if not exists porcos_vendas_clientes_grupo_idx on public.porcos_vendas_clientes (grupo_id);

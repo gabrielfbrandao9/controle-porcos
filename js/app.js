@@ -735,11 +735,17 @@
     }
 
     const abate = db.abates.find((x) => x.animal_id === a.id);
+    const lancAbate = abate ? lancamentoDeAbate(abate) : null;
     const abateHtml = abate ? bloco('animal-abate', 'Abate', `
         <dl class="info"><div><dt>Data</dt><dd>${esc(fmtDate(abate.data))}</dd></div>
         <div><dt>Peso</dt><dd>${esc(fmtKg(pesoAbate(abate)))}</dd></div>
         <div><dt>Valor</dt><dd>${esc(fmtMoney(abate.valor))}</dd></div></dl>
-        ${partesAbate(abate).length ? partesTabela(abate) : ''}`,
+        ${partesAbate(abate).length ? partesTabela(abate) : ''}
+        <div class="abate-receita-box">
+          ${canEdit()
+            ? `<button type="button" class="abate-receita-btn${lancAbate ? ' on' : ''}" data-act="abate-toggle-receita" data-id="${esc(abate.id)}">${lancAbate ? '✓ Receita lançada em Finanças' : '☐ Lançar o valor total como receita em Finanças'}</button>`
+            : `<span class="badge ${lancAbate ? 'ok' : ''}">${lancAbate ? 'Receita lançada em Finanças' : 'Receita não lançada'}</span>`}
+        </div>`,
       { extra: editBtn(`<button type="button" class="btn small" data-act="abate-edit" data-id="${abate.id}">${ICON.edit} Editar</button>`) }) : '';
 
     let dnpSecHtml = '';
@@ -1458,13 +1464,20 @@
     };
     const abatesHtml = abates.length
       ? `<div class="table-wrap"><table class="table">
-          <thead><tr><th>Data</th><th>Animal</th>${colunas.map((c) => `<th class="num">${esc(c.nome)}</th>`).join('')}<th class="num">Valor</th></tr></thead>
-          <tbody>${abates.map((a) => `<tr${canEdit() ? ` class="clickable" data-act="abate-edit" data-id="${a.id}"` : ''}>
+          <thead><tr><th>Data</th><th>Animal</th>${colunas.map((c) => `<th class="num">${esc(c.nome)}</th>`).join('')}<th class="num">Valor</th><th>Finanças</th></tr></thead>
+          <tbody>${abates.map((a) => {
+            const lanc = lancamentoDeAbate(a);
+            const btnFin = canEdit()
+              ? `<button type="button" class="abate-receita-btn${lanc ? ' on' : ''}" data-act="abate-toggle-receita" data-id="${esc(a.id)}" title="${lanc ? 'Clique para remover o lançamento de receita' : 'Lançar o valor total como receita em Finanças'}">${lanc ? '✓ Receita lançada' : '☐ Lançar receita'}</button>`
+              : `<span class="badge ${lanc ? 'ok' : ''}">${lanc ? 'Lançada' : 'Não lançada'}</span>`;
+            return `<tr${canEdit() ? ` class="clickable" data-act="abate-edit" data-id="${a.id}"` : ''}>
             <td>${esc(fmtDate(a.data))}</td><td>${a.animal_id ? esc(nomeAnimal(a.animal_id)) : '<span class="muted">—</span>'}</td>
             ${colunas.map((c) => `<td class="num">${celula(a, c)}</td>`).join('')}
-            <td class="num">${esc(fmtMoney(a.valor))}</td></tr>`).join('')}</tbody>
+            <td class="num">${esc(fmtMoney(a.valor))}</td>
+            <td>${btnFin}</td></tr>`;
+          }).join('')}</tbody>
           <tfoot><tr><th scope="row" colspan="2">Total</th>${colunas.map((c) => `<td class="num">${esc(totalColuna(c))}</td>`).join('')}
-            <td class="num">${esc(fmtMoney(valorAbates))}</td></tr></tfoot>
+            <td class="num">${esc(fmtMoney(valorAbates))}</td><td></td></tr></tfoot>
         </table></div>
         ${porParteHtml(abates)}`
       : '<p class="muted">Nenhum abate.</p>';
@@ -5443,16 +5456,66 @@
     dlg.addEventListener('close', () => { form.onclick = null; }, { once: true });
   }
 
+  function lancamentoDeAbate(ab) {
+    if (!ab || !ab.id) return null;
+    const porId = (db.lancamentos || []).find((l) => l && l.abate_id === ab.id);
+    if (porId) return porId;
+    const a = ab.animal_id ? animal(ab.animal_id) : null;
+    return (db.lancamentos || []).find((l) => {
+      if (!l || l.abate_id) return false;
+      const tipo = l.tipo || (l.categoria === 'venda' ? 'receita' : 'despesa');
+      if (tipo !== 'receita' || l.categoria !== 'venda' || l.data !== ab.data) return false;
+      const desc = String(l.descricao || '');
+      if (!/^Abate\b/i.test(desc)) return false;
+      if (a && desc.includes(a.nome)) return true;
+      return Math.abs(Number(l.valor || 0) - Number(ab.valor || 0)) < 0.01;
+    }) || null;
+  }
+
+  async function sincronizarReceitaAbate(ab, marcar, confirmarRemocao = true) {
+    if (!ab || !ab.id) return false;
+    const existente = lancamentoDeAbate(ab);
+    const total = Number(ab.valor || 0);
+    const a = ab.animal_id ? animal(ab.animal_id) : null;
+    const desc = `Abate${a ? `: ${padronizarNomeAnimal(a.nome, a.categoria)}` : ''}`;
+
+    if (marcar) {
+      if (!(total > 0)) {
+        toast('Informe um valor total maior que zero no abate para lançar a receita.');
+        return false;
+      }
+      const payload = {
+        data: ab.data,
+        tipo: 'receita',
+        categoria: 'venda',
+        descricao: desc,
+        valor: total,
+        abate_id: ab.id,
+      };
+      await save('lancamentos', existente ? existente.id : null, payload);
+      return true;
+    }
+
+    if (existente) {
+      if (confirmarRemocao && !confirm(`Remover o lançamento de receita (${fmtMoney(existente.valor)}) vinculado a este abate em Finanças?`)) {
+        return false;
+      }
+      await remove('lancamentos', existente.id);
+    }
+    return true;
+  }
+
   function formAbate(ab) {
     const opcoes = db.animais.filter((x) => noPlantel(x) || x.saida === 'abate');
+    const lancInicial = ab ? lancamentoDeAbate(ab) : null;
     openForm({
       title: ab ? 'Abate' : 'Novo abate',
       intro: ab ? '' : 'Ao escolher um animal do plantel, ele é marcado como abatido nesta data.',
-      values: ab || { data: hoje(), animal_id: '' },
+      values: ab ? { ...ab, lancar: !!lancInicial } : { data: hoje(), animal_id: '', lancar: false },
       fields: [
         { name: 'data', label: 'Data', type: 'date', half: true, required: true },
         { name: 'animal_id', label: 'Animal', type: 'select', half: true, options: animalOptions(opcoes, '— (não informado)') },
-        { name: 'lancar', label: 'Lançar o valor total como receita em Finanças', type: 'checkbox', showIf: () => !ab },
+        { name: 'lancar', label: 'Lançar o valor total como receita em Finanças', type: 'checkbox' },
         { name: 'obs', label: 'Observações', type: 'textarea' },
       ],
       onSave: async (v) => {
@@ -5465,18 +5528,21 @@
           data: v.data, animal_id: v.animal_id || null, itens, valor: total, obs: v.obs,
           carne_kg: kgDe('carne'), toucinho_kg: kgDe('toucinho'),
         };
-        await save('abates', ab && ab.id, row);
+        const abateSalvo = await save('abates', ab && ab.id, row);
         const a = row.animal_id && animal(row.animal_id);
         if (a && (!a.saida || a.saida === 'abate') && a.saida_data !== row.data) {
           await save('animais', a.id, { saida: 'abate', saida_data: row.data });
         }
-        if (!ab && v.lancar && total > 0) {
-          await save('lancamentos', null, { data: row.data, tipo: 'receita', categoria: 'venda', descricao: `Abate${a ? `: ${a.nome}` : ''}`, valor: total });
+        const abRef = abateSalvo || (ab && ab.id ? { ...row, id: ab.id } : null);
+        if (abRef) {
+          await sincronizarReceitaAbate(abRef, !!v.lancar, !!ab);
         }
         return ab ? 'Alterações salvas' : 'Abate registrado';
       },
       onDelete: ab ? async () => {
+        const lanc = lancamentoDeAbate(ab);
         await remove('abates', ab.id);
+        if (lanc) await remove('lancamentos', lanc.id);
         return 'Abate excluído';
       } : null,
     });
@@ -6359,6 +6425,20 @@
     'lancamento-edit': (el) => formLancamento(byId('lancamentos', el.dataset.id)),
     'abate-new': () => formAbate(null),
     'abate-edit': (el) => formAbate(byId('abates', el.dataset.id)),
+    'abate-toggle-receita': async (el) => {
+      const ab = byId('abates', el.dataset.id);
+      if (!ab) return;
+      const jaLancado = !!lancamentoDeAbate(ab);
+      try {
+        const ok = await sincronizarReceitaAbate(ab, !jaLancado, true);
+        if (ok) {
+          toast(!jaLancado ? 'Receita lançada em Finanças' : 'Receita removida de Finanças');
+          render();
+        }
+      } catch (err) {
+        toast(`Erro ao atualizar receita: ${errMsg(err)}`);
+      }
+    },
     'tabela-vendas': () => abrirTabelaVendas(),
     'racao-new': () => formRacao(null),
     'racao-edit': (el) => formRacao(byId('racoes', el.dataset.id)),
