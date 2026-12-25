@@ -1907,10 +1907,43 @@ dialog.dnp-dialog[open] { display: flex; }
   }
 }
 
+.dnp-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.dnp-table-desktop,
+.dnp-table-desktop .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+#dnpTabela {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+#dnpTabela th,
+#dnpTabela td {
+  padding: 7px 6px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+#dnpTabela th:nth-child(4),
+#dnpTabela td:nth-child(4) {
+  width: 78px;
+}
+#dnpTabela th:last-child,
+#dnpTabela td:last-child {
+  width: 96px;
+}
+
 .dnp-cards-mobile {
   display: none;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -1920,10 +1953,10 @@ dialog.dnp-dialog[open] { display: flex; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   box-shadow: var(--shadow);
   width: 100%;
   max-width: 100%;

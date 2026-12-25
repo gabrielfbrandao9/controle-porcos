@@ -3947,11 +3947,11 @@
       return `
         <tr class="dnp-row" data-id="${a.id}" data-sit="${sit}" data-hoje="${d.dnpHoje ? '1' : '0'}" data-dnp="${d.totalDnp > 0 ? '1' : '0'}" data-busca="${esc(buscaStr)}">
           <td>
-            <div style="display:flex;align-items:center;gap:10px;">
-              ${fotoHtml(a)}
-              <div>
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+              ${fotoHtml(a, 'sm')}
+              <div style="min-width:0;">
                 <strong><a href="#/animal/${a.id}">${esc(a.nome)}</a></strong>
-                <div class="small muted">${esc(CATEGORIAS[a.categoria])} · ${esc(idadeAnimal(a))}</div>
+                <div class="small muted">${esc(CATEGORIAS[a.categoria])}</div>
               </div>
             </div>
           </td>
@@ -3990,7 +3990,7 @@
               ${fotoHtml(a, 'sm')}
               <div class="dnp-card-titulos">
                 <a href="#/animal/${a.id}" class="dnp-card-nome">${esc(a.nome)}</a>
-                <span class="dnp-card-sub muted"><span class="dnp-sub-cat">${esc(CATEGORIAS[a.categoria])}</span>${a.nascimento ? `<span class="dnp-sub-sep" aria-hidden="true">·</span><span class="dnp-sub-idade">${esc(idadeAnimal(a))}</span>` : ''}</span>
+                <span class="dnp-card-sub muted"><span class="dnp-sub-cat">${esc(CATEGORIAS[a.categoria])}</span></span>
               </div>
             </div>
             <div class="dnp-card-kpi-wrap">
@@ -4026,10 +4026,10 @@
               <tr>
                 <th>Matriz</th>
                 <th>Situação</th>
-                <th>Status Reprodutivo</th>
-                <th>DNP Total</th>
-                <th>Motivo Principal</th>
-                <th>Status Hoje</th>
+                <th>Reprod.</th>
+                <th>DNP</th>
+                <th>Motivo</th>
+                <th>Hoje</th>
                 <th style="text-align:right;">Ações</th>
               </tr>
             </thead>
